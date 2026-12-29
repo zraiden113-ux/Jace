@@ -1,0 +1,52 @@
+"""Build the Veyvox release with the three installed soundtracks."""
+from pathlib import Path
+import wave, json, tarfile, hashlib, sys, shutil, subprocess
+from urllib.parse import urlsplit
+base=Path(__file__).resolve().parent
+web=base/'web'
+sources=['2657f91f7397','b3e92c887422','c03115bb0948']
+def integrate(folder):
+    jobs=[]
+    for n,id in enumerate(sources):
+        dst=web/f'music{n}.wav'
+        src=folder/f'music-60s-{id}.wav'
+        if not src.exists():src=dst
+        if not src.exists():raise SystemExit(f'Falta a faixa {n+1} ({id})')
+        with wave.open(str(src)) as wav:
+            assert wav.getnframes()==60*wav.getframerate()
+            assert wav.getnchannels()==2 and wav.getsampwidth()==2
+            data=wav.readframes(wav.getnframes())
+            assert len(data)==wav.getnframes()*4 and any(data)
+        jobs.append((src,dst))
+    for src,dst in jobs:
+        if src.resolve()!=dst.resolve():shutil.copyfile(src,dst)
+def pack(url):
+    if urlsplit(url).scheme!='https' or not urlsplit(url).hostname:raise SystemExit('Informe a URL HTTPS do pacote.')
+    subprocess.run(['node','test.mjs'],cwd=base,check=True)
+    subprocess.run(['node','sprite-test.mjs'],cwd=base,check=True)
+    subprocess.run(['node','bridge-test.mjs'],cwd=base,check=True)
+    subprocess.run(['node','audio-test.mjs'],cwd=base,check=True)
+    subprocess.run(['node','music-test.mjs'],cwd=base,check=True)
+    dist=base/'dist'
+    dist.mkdir(exist_ok=True)
+    target=dist/'jace-plugin-1.0.0.tar.gz'
+    files=['server.mjs']+['web/'+x for x in ['index.html','style.css','client.js','art.js','cars-data.js','cars.js','track.js','sound.js','cover.png','icon.png','music0.wav','music1.wav','music2.wav']]
+    with tarfile.open(target,'w:gz',format=tarfile.USTAR_FORMAT) as tar:
+        for name in files:
+            info=tar.gettarinfo(str(base/name),arcname=name)
+            assert info.isfile()
+            info.mode=0o644
+            with (base/name).open('rb') as f:tar.addfile(info,f)
+    with tarfile.open(target) as tar:
+        assert tar.getnames()==files
+        assert sum(x.size for x in tar)<100*1024**2
+        for name in files:assert tar.extractfile(name).read()==(base/name).read_bytes()
+    spec=dict(schemaVersion=1,apiVersion=1,id='jace',name='JACE',version='1.0.0',
+        permissions=['voice.presence','profiles.read'],author='Jace',description='Corridas antigravidade para um a seis pilotos. Três pistas, 13 carros e bots.',
+        minPlayers=1,maxPlayers=6,capabilities=dict(ranking=False,bots=True),
+        bundle=dict(url=url,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),sizeBytes=target.stat().st_size),
+        entry=dict(server='server.mjs',client='web/index.html',icon='web/icon.png',cover='web/cover.png'))
+    (dist/'manifest.json').write_text(json.dumps(spec,indent=2,ensure_ascii=False),encoding='utf8')
+if __name__=='__main__':
+    integrate(Path(sys.argv[1]) if len(sys.argv)>1 else web)
+    if len(sys.argv)>2:pack(sys.argv[2])
