@@ -39,6 +39,10 @@ Use Node 22 ou mais recente e Python 3.11+. Não há pacotes npm ou pip para ins
 
 ## Distribuição Veyvox
 
+Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.1.0`. O workflow Release VeyVox executa os testes, gera o pacote e o manifesto e publica ambos na release da tag. Instale no VeyVox pela URL HTTPS do `manifest.json` anexado à release.
+
+O processo manual também está disponível.
+
 1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-0.1.0.tar.gz.
 2. Rode python build.py web URL_HTTPS_DO_ARQUIVO com os WAVs já incorporados. O script testa o servidor e o cliente e verifica conteúdo, tamanho e hash do pacote.
 3. Hospede os dois arquivos gerados em dist. O endereço do tar.gz deve coincidir com o que foi passado ao script. O manifesto é específico para esse arquivo.

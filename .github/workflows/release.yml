@@ -1,0 +1,34 @@
+name: Release VeyVox
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Testar e empacotar
+        run: |
+          export JACE_VERSION="${GITHUB_REF_NAME#v}"
+          python build.py web "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/jace-plugin-${JACE_VERSION}.tar.gz"
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/jace-plugin-${version}.tar.gz" dist/manifest.json \
+            --verify-tag --title "JACE ${version}" \
+            --notes "Release ${version} para VeyVox. Instale pela URL do manifest.json anexado."
