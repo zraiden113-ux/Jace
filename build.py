@@ -4,6 +4,7 @@ import wave, json, tarfile, hashlib, sys, shutil, subprocess
 from urllib.parse import urlsplit
 base=Path(__file__).resolve().parent
 web=base/'web'
+version='0.1.0'
 sources=['2657f91f7397','b3e92c887422','c03115bb0948']
 def integrate(folder):
     jobs=[]
@@ -29,7 +30,7 @@ def pack(url):
     subprocess.run(['node','music-test.mjs'],cwd=base,check=True)
     dist=base/'dist'
     dist.mkdir(exist_ok=True)
-    target=dist/'jace-plugin-1.0.0.tar.gz'
+    target=dist/f'jace-plugin-{version}.tar.gz'
     files=['server.mjs']+['web/'+x for x in ['index.html','style.css','client.js','art.js','cars-data.js','cars.js','track.js','sound.js','cover.png','icon.png','music0.wav','music1.wav','music2.wav']]
     with tarfile.open(target,'w:gz',format=tarfile.USTAR_FORMAT) as tar:
         for name in files:
@@ -41,7 +42,7 @@ def pack(url):
         assert tar.getnames()==files
         assert sum(x.size for x in tar)<100*1024**2
         for name in files:assert tar.extractfile(name).read()==(base/name).read_bytes()
-    spec=dict(schemaVersion=1,apiVersion=1,id='jace',name='JACE',version='1.0.0',
+    spec=dict(schemaVersion=1,apiVersion=1,id='jace',name='JACE',version=version,
         permissions=['voice.presence','profiles.read'],author='Jace',description='Corridas antigravidade para um a seis pilotos. Três pistas, 13 carros e bots.',
         minPlayers=1,maxPlayers=6,capabilities=dict(ranking=False,bots=True),
         bundle=dict(url=url,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),sizeBytes=target.stat().st_size),

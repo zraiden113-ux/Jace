@@ -39,7 +39,7 @@ Use Node 22 ou mais recente e Python 3.11+. Não há pacotes npm ou pip para ins
 
 ## Distribuição Veyvox
 
-1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-1.0.0.tar.gz.
+1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-0.1.0.tar.gz.
 2. Rode python build.py web URL_HTTPS_DO_ARQUIVO com os WAVs já incorporados. O script testa o servidor e o cliente e verifica conteúdo, tamanho e hash do pacote.
 3. Hospede os dois arquivos gerados em dist. O endereço do tar.gz deve coincidir com o que foi passado ao script. O manifesto é específico para esse arquivo.
 4. O administrador da instância instala pela URL HTTPS do manifest.json em Configurações da instância > Jogos. Permissões solicitadas são presença no canal de voz e leitura de perfis. Não há XP externo.
