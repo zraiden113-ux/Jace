@@ -39,7 +39,9 @@ Use Node 22 ou mais recente e Python 3.11+. Não há pacotes npm ou pip para ins
 
 ## Distribuição Veyvox
 
-Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.1.0`. O workflow Release VeyVox executa os testes, gera o pacote e o manifesto e publica ambos na release da tag. Instale no VeyVox pela URL HTTPS do `manifest.json` anexado à release.
+Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.1.0`. O workflow Release VeyVox executa os testes, publica o pacote e o manifesto na release e atualiza o manifesto na branch `main`.
+
+Instale no VeyVox pelo [manifesto RAW](https://raw.githubusercontent.com/zraiden113-ux/Jace/main/manifest.json). O endereço permanece igual nas próximas versões.
 
 O processo manual também está disponível.
 

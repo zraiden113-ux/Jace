@@ -28,7 +28,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" \
-            "dist/jace-plugin-${version}.tar.gz" dist/manifest.json \
-            --verify-tag --title "JACE ${version}" \
-            --notes "Release ${version} para VeyVox. Instale pela URL do manifest.json anexado."
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release download "$GITHUB_REF_NAME" --pattern manifest.json --dir dist --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              "dist/jace-plugin-${version}.tar.gz" dist/manifest.json \
+              --verify-tag --title "JACE ${version}" \
+              --notes "Release ${version} para VeyVox. Instale pelo manifesto RAW em https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/manifest.json"
+          fi
+      - name: Abrir branch do manifesto
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: manifest-repo
+      - name: Atualizar manifesto RAW
+        run: |
+          cp dist/manifest.json manifest-repo/manifest.json
+          git -C manifest-repo add -- manifest.json
+          if ! git -C manifest-repo diff --cached --quiet; then
+            git -C manifest-repo -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Update VeyVox manifest for ${GITHUB_REF_NAME}"
+            git -C manifest-repo push origin HEAD:main
+          fi
