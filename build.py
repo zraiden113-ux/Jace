@@ -4,7 +4,7 @@ import wave, json, tarfile, hashlib, sys, shutil, subprocess, os, re
 from urllib.parse import urlsplit
 base=Path(__file__).resolve().parent
 web=base/'web'
-version=os.environ.get('JACE_VERSION', '0.2.0')
+version=os.environ.get('JACE_VERSION', '0.20.1')
 if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
     raise SystemExit('Versão inválida. Use MAJOR.MINOR.PATCH.')
 sources=['2657f91f7397','b3e92c887422','c03115bb0948']

@@ -51,15 +51,15 @@ Use Node 22 ou mais recente e Python 3.11+. Não há pacotes npm ou pip para ins
 
 ## Distribuição Veyvox
 
-Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.2.0`. O workflow Release VeyVox executa os testes, publica o pacote e o manifesto na release e atualiza o manifesto na branch `main`.
+Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.20.1`. O workflow Release VeyVox executa os testes, publica o pacote e o manifesto na release e atualiza o manifesto na branch `main`.
 
-A versão 0.2.0 foi solicitada como reinício da numeração. Ela é anterior a 0.10.4 pela ordem SemVer. O VeyVox pode exigir a remoção da instalação anterior para instalar esta versão.
+A versão 0.20.1 é posterior a 0.10.4 e 0.2.0 pela ordem SemVer, permitindo atualizar a instalação existente pelo manifesto RAW.
 
 Instale no VeyVox pelo [manifesto RAW](https://raw.githubusercontent.com/zraiden113-ux/Jace/main/manifest.json). O endereço permanece igual nas próximas versões.
 
 O processo manual também está disponível.
 
-1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-0.2.0.tar.gz.
+1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-0.20.1.tar.gz.
 2. Rode python build.py web URL_HTTPS_DO_ARQUIVO com os WAVs já incorporados. O script testa o servidor e o cliente e verifica conteúdo, tamanho e hash do pacote.
 3. Hospede os dois arquivos gerados em dist. O endereço do tar.gz deve coincidir com o que foi passado ao script. O manifesto é específico para esse arquivo.
 4. O administrador da instância instala pela URL HTTPS do manifest.json em Configurações da instância > Jogos. Permissões solicitadas são presença no canal de voz e leitura de perfis. Não há XP externo.
