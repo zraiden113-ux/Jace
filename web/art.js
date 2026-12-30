@@ -1,4 +1,5 @@
-const cv=document.querySelector('canvas'),g=cv.getContext('2d'),{cos,sin,PI,abs}=Math
+const cv=document.querySelector('canvas'),{cos,sin,PI,abs}=Math
+let g=cv.getContext('2d')
 const lengths=[3264,3648,4032],themes=['#56faff','#ff439c','#ffb850']
 const models=['KARD','TIGR','DUST','CITR','PULSE','VORTEX','GLIDE','FLEX','H-RX','H20','SCORT','SENTR','KADET']
 // Original hover chassis. Profile: length, height, windshield foot and top,
@@ -22,7 +23,7 @@ const circuits=['Órbita Zero','Neon 88','Baía Solar']
 let W,H,F,resizeRevision=0
 function resize(){
  resizeRevision++
- if(!innerWidth||!innerHeight){W=H=0;return};W=cv.width=Math.min(2200,innerWidth*devicePixelRatio)
+ if(!innerWidth||!innerHeight){W=H=0;return};W=cv.width=Math.min(1600,innerWidth*Math.min(devicePixelRatio,1.35))
  H=cv.height=W*innerHeight/innerWidth;F=Math.min(W*.81,H*1.42)
 }
 resize();addEventListener('resize',resize)
@@ -153,7 +154,7 @@ function legacyCar(m,c,X,Y,S,yaw,roll,t,boost=false){
  g.restore()
 }
 function rand(i){let v=sin(i*176.16)*724.52;return v-Math.floor(v)}
-function sky(k,rot,t){
+function paintSky(k,rot,t){
  rect(grad(0,H*.65,...[['#03061b','#232674','#7c62cb'],['#10092e','#59205f','#ff5a98'],['#1689d4','#8fe8f7','#ffe4af']][k]),0,0,W,H)
  let x=W*(.72+.18*sin(rot)),y=.226*H
  if(k!==2)for(let i=0;i<310;i++)rect('#ffffff9a',((rand(i)+rot*.023+5)%1)*W,H*.5*rand(i+54),i%5?1:2,2)
@@ -175,6 +176,23 @@ function sky(k,rot,t){
   rect(i%2?'#ff398f':'#23f3ff',u,v,3,H*.45)
   for(let j=1;j<22;j++)if(rand(j*i)>.28)rect(i%2?'#9963fb':'#ff819b',u+6,v+j*H*.018,w*.62,2)
  }
+}
+// The skyline changes slowly. Cache it separately from the moving road.
+let skyCanvas,skyContext,skyKey=''
+function sky(k,rot,t){
+ const key=[k,W,H,Math.floor(t*8),Math.floor(rot*12)].join('/')
+ if(!skyCanvas&&document.createElement){
+  const c=document.createElement('canvas')
+  if(c.getContext){skyCanvas=c;skyContext=c.getContext('2d')}
+ }
+ if(!skyContext){paintSky(k,rot,t);return}
+ if(key!==skyKey){
+  if(skyCanvas.width!==cv.width||skyCanvas.height!==cv.height){skyCanvas.width=cv.width;skyCanvas.height=cv.height}
+  const main=g;g=skyContext
+  try{paintSky(k,rot,t)}finally{g=main}
+  skyKey=key
+ }
+ g.drawImage(skyCanvas,0,0,W,H)
 }
 
 function car(...args){if(typeof renderCarSprite!=='undefined'&&renderCarSprite(...args))return;legacyCar(...args)}

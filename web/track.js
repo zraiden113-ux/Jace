@@ -10,13 +10,13 @@ function render(k,me,players,t){
  const D=me.d-9,base=Math.floor(D/4)*4,accent=themes[k]
  sky(k,me.d/lengths[k]*PI*2+curve(D,k)*.38,t)
  let x=0,dx=0,pts=[],slope=(high(D+7,k)-high(D,k))/7
- for(let i=0;i<=105;i++){
+ for(let i=0;i<=84;i++){
   let d=base+i*4,z=Math.max(1,d-D),s=F/z
   pts.push({x:W/2+(x-me.x*.87)*s,y:H*.375+(3.85+high(D,k)-high(d,k)+slope*z)*s,s,d})
   dx+=curve(d,k)*.079;x+=dx
  }
  let cars=players.map(p=>({p,d:p.d-me.d})).filter(a=>a.d>=-3&&a.d<360).sort((a,b)=>b.d-a.d)
- for(let i=104;i>=0;i--){
+ for(let i=83;i>=0;i--){
   let a=pts[i],b=pts[i+1],d=a.d,n=Math.floor(d/192),j=d-n*192
   let A=(u,h=0)=>[a.x+u*a.s,a.y-h*a.s],B=(u,h=0)=>[b.x+u*b.s,b.y-h*b.s]
   function stripe(c,u,v,h=0){poly(c,A(u,h),A(v,h),B(v,h),B(u,h))}

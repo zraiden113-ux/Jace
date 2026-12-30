@@ -4,7 +4,7 @@ import wave, json, tarfile, hashlib, sys, shutil, subprocess, os, re
 from urllib.parse import urlsplit
 base=Path(__file__).resolve().parent
 web=base/'web'
-version=os.environ.get('JACE_VERSION', '0.1.2')
+version=os.environ.get('JACE_VERSION', '0.10.3')
 if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
     raise SystemExit('Versão inválida. Use MAJOR.MINOR.PATCH.')
 sources=['2657f91f7397','b3e92c887422','c03115bb0948']
@@ -25,18 +25,17 @@ def integrate(folder):
         if src.resolve()!=dst.resolve():shutil.copyfile(src,dst)
 def pack(url):
     if urlsplit(url).scheme!='https' or not urlsplit(url).hostname:raise SystemExit('Informe a URL HTTPS do pacote.')
+    subprocess.run(['node','sync-physics.mjs','--check'],cwd=base,check=True)
     subprocess.run(['node','test.mjs'],cwd=base,check=True)
     subprocess.run(['node','sprite-test.mjs'],cwd=base,check=True)
     subprocess.run(['node','bridge-test.mjs'],cwd=base,check=True)
+    subprocess.run(['node','traffic-test.mjs'],cwd=base,check=True)
     subprocess.run(['node','audio-test.mjs'],cwd=base,check=True)
     subprocess.run(['node','music-test.mjs'],cwd=base,check=True)
     dist=base/'dist'
     dist.mkdir(exist_ok=True)
     target=dist/f'jace-plugin-{version}.tar.gz'
-    files=['server.mjs']+['web/'+x for x in ['index.html','style.css','client.js','art.js','cars-data.js','cars.js','track.js','sound.js','cover.png','icon.png','music0.wav','music1.wav','music2.wav']]
-    sprites=sorted((web/'sprites').glob('*.png'))
-    if len(sprites)!=39:raise SystemExit('São necessárias 39 imagens de carros.')
-    files += [p.relative_to(base).as_posix() for p in sprites]
+    files=['server.mjs']+['web/'+x for x in ['index.html','style.css','client.js','art.js','cars-data.js','cars.js','track.js','sound.js','physics.js','cover.png','icon.png','music0.wav','music1.wav','music2.wav']]
     with tarfile.open(target,'w:gz',format=tarfile.USTAR_FORMAT) as tar:
         for name in files:
             info=tar.gettarinfo(str(base/name),arcname=name)

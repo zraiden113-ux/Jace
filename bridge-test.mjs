@@ -21,8 +21,8 @@ function client(id){
  function message(data){events.message({data,source:parent})}
  const env={window:{},parent,document:{getElementById:n=>elements[n]??=el(),querySelector:()=>({getContext:()=>g}),createElement:el,createTextNode:x=>x,body:el()},innerWidth:1366,innerHeight:768,devicePixelRatio:1,Audio:class{},requestAnimationFrame:f=>frames.push(f),setInterval(){},performance,clearTimeout,setTimeout,addEventListener:(n,f)=>events[n]=f}
  vm.createContext(env)
- for(let n of ['art','track','sound','client'])vm.runInContext(readFileSync(new URL('./web/'+n+'.js',import.meta.url),'utf8'),env)
- return {elements,songs,messages,message,events,draw:()=>frames.shift()(performance.now()),sync:()=>vm.runInContext('next=0;poll()',env),env,run:s=>vm.runInContext(s,env)}
+ for(let n of ['art','track','sound','physics','client'])vm.runInContext(readFileSync(new URL('./web/'+n+'.js',import.meta.url),'utf8'),env)
+ return {elements,songs,messages,message,events,draw:()=>frames.shift()(performance.now()),sync:()=>vm.runInContext('next=0;lastRequest=-Infinity;retryAt=0;poll()',env),env,run:s=>vm.runInContext(s,env)}
 }
 const flush=()=>new Promise(r=>setImmediate(r))
 const a=client('a')
@@ -39,12 +39,12 @@ const b=client('b')
 await flush()
 await a.sync()
 a.draw();b.draw()
-a.elements.bots.onclick();await flush()
-a.elements.tracks.children[2].onclick();await flush()
-b.elements.models.children[3].onclick();await flush()
-b.elements.start.onclick();await flush()
+a.elements.bots.onclick();await a.sync();await flush()
+a.elements.tracks.children[2].onclick();await a.sync();await flush()
+b.elements.models.children[3].onclick();await b.sync();await flush()
+b.elements.start.onclick();await b.sync();await flush()
 await a.sync();assert.equal(a.elements.start.disabled,false)
-a.elements.start.onclick();await flush();await b.sync()
+a.elements.start.onclick();await a.sync();await flush();await b.sync()
 for(let c of [a,b]){
  c.draw()
  assert.equal(c.elements.hud.hidden,false)

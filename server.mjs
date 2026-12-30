@@ -3,6 +3,7 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
 const colors=['#ff623d','#40edff','#b095ff','#ebff54','#ff4999','#fafafa']
 const len=[3264,3648,4032]
 const LIMIT=11.5, MODEL_COUNT=13
+const INPUT_DELAY=1.6, INPUT_TTL=4
 const widths=[1,1.08,1.10,.96,.94,1.11,.94,.95,1.05,.94,.96,1.03,.99]
 const halves=[2.16,2.42,2.26,2.39,1.94,2.32,1.98,2.12,2.24,2.08,2.15,2.53,2.15]
 function impact(r,p,power){
@@ -19,7 +20,7 @@ function player(id,name,i,bot=false){
 function drive(r,p,i,dt){
  if(p.time)return
  const k=r.track,curve=bend(p.d,k),n=Math.floor(p.d/192),z=p.d-192*n
- let key=r.clock-p.last<.8?p.key:0
+ let key=r.clock<=p.keyUntil?p.key:0
  let steer=((key&8)?1:0)-((key&2)?1:0)
  if(p.bot){
   let goal=6.3*Math.sin(p.d/75+i*7)
@@ -42,41 +43,49 @@ function drive(r,p,i,dt){
  p.d+=p.v*dt
  if(p.d>=3*len[k]){p.time=r.clock-(p.d-3*len[k])/p.v;r.limit=Math.min(r.limit,r.clock+35)}
 }
+function collide(r){
+// Server resolves each pair once. Car-size-aware contact with positional
+// separation and impulses along the axis of least penetration.
+for(let i=0;i<r.players.length;i++)for(let j=i+1;j<r.players.length;j++){
+ const a=r.players[i],b=r.players[j]
+ if(a.time||b.time)continue
+ const side=b.x-a.x,along=b.d-a.d
+ const halfWidth=1.25*(widths[a.model]+widths[b.model])
+ const halfLength=halves[a.model]+halves[b.model]+.1
+ const px=halfWidth-Math.abs(side),pz=halfLength-Math.abs(along)
+ if(px<=0||pz<=0)continue
+ if(px/halfWidth<pz/halfLength){
+  const sign=side>=0?1:-1,closing=(a.dx-b.dx)*sign
+  a.x=clamp(a.x-sign*(px*.5+.015),-LIMIT,LIMIT)
+  b.x=clamp(b.x+sign*(px*.5+.015),-LIMIT,LIMIT)
+  const push=Math.max(0,closing)*.65+.8
+  a.dx-=sign*push;b.dx+=sign*push
+  if(closing>1.4){a.v*=.965;b.v*=.965;impact(r,a,.25+closing/13);impact(r,b,.25+closing/13)}
+ }else{
+  const rear=along>=0?a:b,front=along>=0?b:a,closing=rear.v-front.v
+  rear.d-=pz*.5+.015;front.d+=pz*.5+.015
+  if(closing>0){
+   const impulse=closing*.62
+   rear.v=Math.max(0,rear.v-impulse);front.v=Math.min(137,front.v+impulse*.65)
+   if(closing>1.8){rear.turbo=0;impact(r,rear,.35+closing/26);impact(r,front,.25+closing/35)}
+  }
+ }
+}
+}
 function advance(r,now){
  if(r.phase!=='playing')return
- let target=(now-r.start)/1000
+ const target=(now-r.start)/1000-INPUT_DELAY
  while(r.clock<target&&r.phase==='playing'){
   const dt=Math.min(1/60,target-r.clock)
   r.clock+=dt
-  if(r.clock<0)continue
-  r.players.forEach((p,i)=>drive(r,p,i,dt))
-  // Server resolves each pair once. Car-size-aware contact with positional
-  // separation and impulses along the axis of least penetration.
-  for(let i=0;i<r.players.length;i++)for(let j=i+1;j<r.players.length;j++){
-   const a=r.players[i],b=r.players[j]
-   if(a.time||b.time)continue
-   const side=b.x-a.x,along=b.d-a.d
-   const halfWidth=1.25*(widths[a.model]+widths[b.model])
-   const halfLength=halves[a.model]+halves[b.model]+.1
-   const px=halfWidth-Math.abs(side),pz=halfLength-Math.abs(along)
-   if(px<=0||pz<=0)continue
-   if(px/halfWidth<pz/halfLength){
-    const sign=side>=0?1:-1,closing=(a.dx-b.dx)*sign
-    a.x=clamp(a.x-sign*(px*.5+.015),-LIMIT,LIMIT)
-    b.x=clamp(b.x+sign*(px*.5+.015),-LIMIT,LIMIT)
-    const push=Math.max(0,closing)*.65+.8
-    a.dx-=sign*push;b.dx+=sign*push
-    if(closing>1.4){a.v*=.965;b.v*=.965;impact(r,a,.25+closing/13);impact(r,b,.25+closing/13)}
-   }else{
-    const rear=along>=0?a:b,front=along>=0?b:a,closing=rear.v-front.v
-    rear.d-=pz*.5+.015;front.d+=pz*.5+.015
-    if(closing>0){
-     const impulse=closing*.62
-     rear.v=Math.max(0,rear.v-impulse);front.v=Math.min(137,front.v+impulse*.65)
-     if(closing>1.8){rear.turbo=0;impact(r,rear,.35+closing/26);impact(r,front,.25+closing/35)}
-    }
+  for(const p of r.players){
+   while(p.inputs?.length&&p.inputs[0].t<=r.clock){
+    const event=p.inputs.shift();p.key=event.k;p.keyUntil=event.t+INPUT_TTL
    }
   }
+  if(r.clock<0)continue
+  r.players.forEach((p,i)=>drive(r,p,i,dt))
+  collide(r)
   if(r.clock>=r.limit||r.players.every(p=>p.time))r.phase='finished'
  }
 }
@@ -89,8 +98,9 @@ export function createGamePlugin(host){
   return player(u,(a?.nickname||a?.displayName||a?.username||'Piloto').slice(0,22),i)
  }
  function snap(r,u,error=''){
-  return {roomId:r.id,you:u,phase:r.phase,host:r.owner,track:r.track,clock:r.clock,limit:r.limit,error,
-   players:r.players.map(({seen,last,key,tile,...p})=>p)}
+  return {roomId:r.id,you:u,phase:r.phase,host:r.owner,track:r.track,clock:r.clock,limit:r.limit,
+   start:r.start??null,serverTime:Date.now(),error,
+   players:r.players.map(({seen,inputSeq,inputs,...p})=>({...p,inputs:inputs||[]}))}
  }
  function remove(r,p){
   if(r.phase==='playing'){p.bot=true;p.name='CPU · '+p.name;p.id='bot-'+(++r.seq)}
@@ -123,8 +133,21 @@ export function createGamePlugin(host){
   p.seen=now
   if(!b)return snap(r,u)
   if(b.type==='leave'){remove(r,p);return {left:true}}
-  if(r.phase==='playing'&&b.type==='drive'&&Number.isInteger(b.key)){
-   p.key=b.key&15;p.last=r.clock
+  if(r.phase==='playing'&&b.type==='drive'){
+   if(Array.isArray(b.events)){
+    const latest=(now-r.start)/1000
+    for(const event of b.events.slice(0,64)){
+     if(!event||!Number.isSafeInteger(event.n)||event.n<=(p.inputSeq||0)||
+        !Number.isSafeInteger(event.t)||event.t< -3500||event.t>latest*1000+250||
+        !Number.isInteger(event.k)||event.k<0||event.k>15)continue
+     p.inputSeq=event.n
+     p.inputs.push({t:Math.max(r.clock,Math.min(latest,event.t/1000)),k:event.k})
+    }
+    p.inputs.sort((a,b)=>a.t-b.t)
+   }else if(Number.isInteger(b.key)){
+    // Local simulations using the original command format.
+    p.key=b.key&15;p.keyUntil=r.clock+INPUT_TTL
+   }
   }
   if(r.phase==='lobby'){
    if(b.type==='paint'&&Number.isInteger(b.model)&&b.model>=0&&b.model<MODEL_COUNT&&typeof b.color==='string'&&/^#[a-f0-9]{6}$/i.test(b.color)){
@@ -141,8 +164,8 @@ export function createGamePlugin(host){
     if(b.type==='clear')r.players=r.players.filter(x=>!x.bot)
     if(b.type==='start'){
      if(r.players.length<2||r.players.some(x=>x.id!==u&&!x.ready))return snap(r,u,'Faltam pilotos ou confirmações')
-     r.phase='playing';r.start=now+3500;r.clock=-3.5;r.limit=240
-     r.players.forEach((x,i)=>Object.assign(x,{x:i%2?4:-4,d:-Math.floor(i/2)*6,v:0,dx:0,key:0,last:-10,tile:-1,time:0,turbo:0,hit:-9,impact:0,force:0}))
+     r.phase='playing';r.start=now+3500;r.clock=-3.5-INPUT_DELAY;r.limit=240
+     r.players.forEach((x,i)=>Object.assign(x,{x:i%2?4:-4,d:-Math.floor(i/2)*6,v:0,dx:0,key:0,keyUntil:-1e9,inputSeq:0,inputs:[],tile:-1,time:0,turbo:0,hit:-9,impact:0,force:0}))
      notify(r)
     }
     if(['fill','clear'].includes(b.type))notify(r)
@@ -165,7 +188,9 @@ export function createGamePlugin(host){
    const now=Date.now()
    for(const r of rooms.values()){
     update(r,now)
-    for(let p of [...r.players])if(!p.bot&&(now-p.seen>60000||!host.isUserInVoice(r.channel,p.id)))remove(r,p)
+    const checkVoice=now>=(r.nextVoiceCheck||0)
+    if(checkVoice)r.nextVoiceCheck=now+10000
+    for(let p of [...r.players])if(!p.bot&&(now-p.seen>60000||(checkVoice&&!host.isUserInVoice(r.channel,p.id))))remove(r,p)
    }
   },
   hasActiveRooms:()=>rooms.size>0,dispose:()=>rooms.clear()

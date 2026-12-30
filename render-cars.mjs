@@ -1,5 +1,5 @@
 import {deflateSync} from 'node:zlib'
-import {writeFileSync,mkdirSync} from 'node:fs'
+import {writeFileSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 const root=dirname(fileURLToPath(import.meta.url)),out=join(root,'web')
@@ -340,10 +340,7 @@ for(let m=0;m<specs.length;m++){
  const mesh=makeCar(specs[m],m),base=rgb(frontColors[m].slice(1)),entries=[]
  for(let k=0;k<views.length;k++){
   let r=render(mesh,...views[k],base)
-  const path='sprites/car-'+m+'-'+k+'.png'
-  mkdirSync(join(out,'sprites'),{recursive:true})
-  writeFileSync(join(out,path),r.bytes)
-  entries.push(path);if(k===0)thumbs.push(r.result)
+  entries.push(r.bytes.toString('base64'));if(k===0)thumbs.push(r.result)
  }
  imgs.push(entries)
  console.log(specs[m].n,mesh.length+' triangles')
