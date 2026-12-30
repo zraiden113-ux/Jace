@@ -39,16 +39,20 @@ Use Node 22 ou mais recente e Python 3.11+. Não há pacotes npm ou pip para ins
 
 ## Distribuição Veyvox
 
-Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.1.0`. O workflow Release VeyVox executa os testes, publica o pacote e o manifesto na release e atualiza o manifesto na branch `main`.
+Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.1.2`. O workflow Release VeyVox executa os testes, publica o pacote e o manifesto na release e atualiza o manifesto na branch `main`.
 
 Instale no VeyVox pelo [manifesto RAW](https://raw.githubusercontent.com/zraiden113-ux/Jace/main/manifest.json). O endereço permanece igual nas próximas versões.
 
 O processo manual também está disponível.
 
-1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-0.1.0.tar.gz.
+1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-0.1.2.tar.gz.
 2. Rode python build.py web URL_HTTPS_DO_ARQUIVO com os WAVs já incorporados. O script testa o servidor e o cliente e verifica conteúdo, tamanho e hash do pacote.
 3. Hospede os dois arquivos gerados em dist. O endereço do tar.gz deve coincidir com o que foi passado ao script. O manifesto é específico para esse arquivo.
 4. O administrador da instância instala pela URL HTTPS do manifest.json em Configurações da instância > Jogos. Permissões solicitadas são presença no canal de voz e leitura de perfis. Não há XP externo.
 5. Habilite no espaço e teste com duas contas no mesmo canal de voz. Verifique música, confirmação, direção, resultados e retorno ao lobby antes de disponibilizar para mais pessoas.
 
 A integração usa o contrato de createGamePlugin e a ponte postMessage do Veyvox, consultados no Jolf e na documentação de games-platform do Veyvox. O servidor usa relógio de simulação com passos de até 1/60 s e sincroniza por comandos. O cliente desenha os carros pré-renderizados e a pista em perspectiva em Canvas 2D. A latência real depende da instância.
+
+O manifesto declara a licença como `UNLICENSED` enquanto o projeto não tiver uma licença escolhida. As imagens dos carros são arquivos do pacote, e os controles de toque ficam disponíveis em telas sensíveis ao toque. A ponte também informa as teclas ao VeyVox quando a versão da plataforma oferece esse recurso.
+
+Referências de integração [documentação do VeyVox](https://github.com/bernardokcosta/veyvox/blob/master/docs/systems/games-platform.md) e [Jolf](https://github.com/bernardokcosta/Jolf).

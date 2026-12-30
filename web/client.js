@@ -1,8 +1,13 @@
 const $=id=>document.getElementById(id),embedded=parent!==window,post=data=>parent.postMessage(data,'*')
-let state,room,uid,me,key=0,seq=0,pending=new Map(),busy=false,updated=0,next=0,origin='',music=true,muted=false,track=-1,expiry
+let state,room,uid,me,key=0,keyboardBits=0,touchBits=new Map(),seq=0,pending=new Map(),busy=false,updated=0,next=0,music=true,muted=false,track=-1,expiry
 let localAudio=new Audio()
 localAudio.loop=true;localAudio.volume=.38
-let effectsVolume=1,focused=true,impacts=new Map()
+let effectsVolume=1,focused=true,visible=true,features={},impacts=new Map()
+const gameKeys=['KeyW','KeyA','KeyS','KeyD','Escape']
+function clearInput(){keyboardBits=0;touchBits.clear();key=0}
+function updateInput(){key=keyboardBits;for(const bit of touchBits.values())key|=bit}
+function relayKey(e){if(features.keyEvents&&!e.repeat&&e.code)post({type:'game:key_event',code:e.code,down:e.type==='keydown'})}
+addEventListener('keydown',relayKey,true);addEventListener('keyup',relayKey,true)
 function audio(){
  raceSound.settings(music&&!muted&&focused,effectsVolume)
  let k=music&&!muted&&focused&&state?.phase==='playing'?state.track:-1
@@ -29,11 +34,14 @@ addEventListener('message',e=>{
  if(!embedded||e.source!==parent||!e.data)return
  let m=e.data
  if(m.type==='host:init'){
-  room=m.roomId;uid=m.user.id;muted=m.audio?.deafened;effectsVolume=Number.isFinite(m.audio?.sfxVolume)?m.audio.sfxVolume:1;focused=m.focused!==false;send('join')
+  room=m.roomId;uid=m.user.id;muted=m.audio?.deafened;effectsVolume=Number.isFinite(m.audio?.sfxVolume)?m.audio.sfxVolume:1;focused=m.focused!==false;visible=m.visible!==false;features=m.features||{}
+  if(features.keyEvents)post({type:'game:set_keys',codes:gameKeys})
+  send('join')
  }
  if(m.type==='host:api_response')pending.get(m.requestId)?.(m)
  if(m.type==='host:audio_changed'){muted=m.deafened;effectsVolume=Number.isFinite(m.sfxVolume)?m.sfxVolume:1;audio()}
- if(m.type==='host:focus_changed'){focused=m.focused!==false;key=0;audio()}
+ if(m.type==='host:focus_changed'){focused=m.focused!==false;if(!focused)clearInput();else next=0;audio()}
+ if(m.type==='host:visibility_changed'){visible=m.visible!==false;if(!visible)clearInput();else next=0}
  if(m.type==='host:ws_invalidated')next=0
 })
 let queue=[],garageChoice=null,paintPending=0,garageView=0,garageUiKey=''
@@ -93,7 +101,9 @@ function accept(r){
  $('info').textContent=circuits[r.track].toUpperCase()+'　 /　 '+(r.phase==='lobby'?'SALA '+room.slice(0,5).toUpperCase():'3 VOLTAS')
  document.body.style.setProperty('--ice',themes[r.track])
  audio()
- if(change){impacts.clear();key=0;garageUiKey='';if(r.phase!=='lobby'){garageChoice=null;paintPending=0}}
+ if(change){impacts.clear();clearInput();garageUiKey='';$('touchControls').hidden=r.phase!=='playing'
+  if(features.presentation)post({type:'game:set_presentation',immersive:r.phase==='playing',orientation:'any',keepAwake:r.phase==='playing'})
+  if(r.phase!=='lobby'){garageChoice=null;paintPending=0}}
  if(r.phase==='playing'){
   const impactPlayers=r.players.filter(p=>p.impact>(impacts.get(p.id)||0))
   for(const p of impactPlayers){
@@ -128,9 +138,15 @@ function input(e){
  let bit={KeyW:1,KeyA:2,KeyS:4,KeyD:8}[e.code]
  if(!bit||state?.phase!=='playing')return
  e.preventDefault()
- key=e.type==='keydown'?key|bit:key&~bit
+ keyboardBits=e.type==='keydown'?keyboardBits|bit:keyboardBits&~bit;updateInput()
 }
-onkeyup=onkeydown=input;onblur=()=>key=0
+onkeyup=onkeydown=input;onblur=clearInput
+for(const [id,bit] of [['touchLeft',2],['touchRight',8],['touchBrake',4],['touchGas',1]]){
+ const b=$(id)
+ b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture?.(e.pointerId);touchBits.set(e.pointerId,bit);updateInput()}
+ const release=e=>{touchBits.delete(e.pointerId);updateInput()}
+ b.onpointerup=release;b.onpointercancel=release;b.onlostpointercapture=release
+}
 addEventListener('pointerdown',()=>{if(!embedded&&track>=0&&localAudio.paused)localAudio.play().catch(()=>{})},{passive:true})
 async function local(){
  $('home').hidden=false
@@ -150,11 +166,16 @@ async function local(){
  }
  list();setInterval(list,2000)
 }
-function begin(){ $('loading').hidden=true;if(embedded)post({type:'game:ready',protocolVersion:1});else local() }
-if(typeof carSpritesLoading!=='undefined'&&carSpritesLoading)carSpritesReady.then(begin);else begin()
+function begin(){
+ if(typeof carSpritesError!=='undefined'&&carSpritesError){$('loadMessage').textContent='Não foi possível carregar os carros.';$('retryLoad').hidden=false;return}
+ $('loading').hidden=true
+}
+if(embedded)post({type:'game:ready',protocolVersion:1});else local()
+if(typeof carSpritesReady!=='undefined')carSpritesReady.then(begin);else begin()
 let prev=0,smooth={},garageKey=''
 function frame(ms){
  requestAnimationFrame(frame)
+ if(!visible)return
  let t=ms/1000,k=state?.track||0
  if(!W||!H||(typeof carSpritesLoading!=='undefined'&&carSpritesLoading))return;
  if(!me||state.phase!=='playing'){const c=selected(),m=c?.model||0,color=c?.color||'#ff623d',cacheKey=[W,H,resizeRevision,k,m,color,garageView].join('/');if(cacheKey!==garageKey){garage(k,m,color,0,garageView);garageKey=cacheKey}smooth={};prev=t;return}

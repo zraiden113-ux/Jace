@@ -3,12 +3,13 @@
 <canvas></canvas>
 <header><b>JACE</b><span id="info">VEYVOX　 /　 RACING</span><button id="sound">♫ Som</button><button id="exit">Sair</button></header>
 <main id="home" hidden><small>JACE　 /　 MULTIPLAYER</small><h1>Entre no grid</h1><input maxlength="16" id="name" placeholder="Seu apelido"><button class="go" id="create">Criar sala ↗</button><section id="rooms"></section></main>
-<div id="loading"><div class="loadspinner"></div><strong>Preparando a garagem</strong><small>Carregando os 13 carros</small></div>
+<div id="loading"><div class="loadspinner"></div><strong>Preparando a garagem</strong><small id="loadMessage">Carregando os 13 carros</small><button id="retryLoad" hidden onclick="location.reload()">Tentar novamente</button></div>
 <div id="lobby" hidden>
 <div id="viewSwitch"><button id="viewFront" class="on">Frente</button><button id="viewRear">Traseira</button></div>
 <aside id="left"><small>01　 /　 GARAGEM</small><section id="models"></section><small>PINTURA</small><section id="colors"></section><input id="paint" type="color" aria-label="Cor personalizada"></aside>
 <aside id="right"><small id="count"></small><section id="pilots"></section><button id="bots">+ Completar com bots</button><p id="hint"></p><button class="go" id="start"></button></aside>
 <footer><section id="tracks"></section><p>W　Acelerar　　 A / D　Virar　　 S　Frear　　 ◆　Passe sobre as setas para ganhar impulso</p></footer></div>
 <div id="hud" hidden><div id="pos"></div><div id="lap"></div><strong id="counter"></strong><div id="speed"></div><div id="progress"></div></div>
+<div id="touchControls" hidden><div><button id="touchLeft" aria-label="Virar à esquerda">◀</button><button id="touchRight" aria-label="Virar à direita">▶</button></div><div><button id="touchBrake">Frear</button><button id="touchGas">Acelerar</button></div></div>
 <main hidden id="results"><small>CLASSIFICAÇÃO FINAL</small><h1 id="winner"></h1><section id="ranking"></section><button id="again" class="go">Voltar à garagem</button></main>
 <div id="alert"></div><script src="art.js"></script><script src="cars-data.js"></script><script src="cars.js"></script><script src="track.js"></script><script src="sound.js"></script><script src="client.js"></script></html>

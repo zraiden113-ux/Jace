@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import {inflateSync} from 'node:zlib'
 import {createHash} from 'node:crypto'
 function png(src){
- const b=Buffer.from(src.split(',').at(-1),'base64');assert.equal(b.toString('hex',0,8),'89504e470d0a1a0a');const w=b.readUInt32BE(16),h=b.readUInt32BE(20);const chunks=[];
+ const b=readFileSync(new URL('./web/'+src,import.meta.url));assert.equal(b.toString('hex',0,8),'89504e470d0a1a0a');const w=b.readUInt32BE(16),h=b.readUInt32BE(20);const chunks=[];
  for(let i=8;i<b.length;){const n=b.readUInt32BE(i),type=b.toString('ascii',i+4,i+8);if(type==='IDAT')chunks.push(b.subarray(i+8,i+8+n));i+=12+n}
  const rows=inflateSync(Buffer.concat(chunks)),data=new Uint8ClampedArray(w*h*4);
  for(let y=0;y<h;y++){const start=y*(w*4+1);assert.equal(rows[start],1);for(let x=0;x<w*4;x++){const p=y*w*4+x;data[p]=rows[start+1+x]+(x>=4?data[p-4]:0)&255}}

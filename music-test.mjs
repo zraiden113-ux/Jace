@@ -22,6 +22,10 @@ for(let i=0;i<3;i++)for(let j=i+1;j<3;j++)assert.ok(!files[i].equals(files[j]))
 await new Promise((resolve,reject)=>server.listen(0,'127.0.0.1',resolve).once('error',reject))
 try{
  const url='http://127.0.0.1:'+server.address().port
+ const sprite=await fetch(url+'/sprites/car-0-0.png')
+ assert.equal(sprite.status,200)
+ assert.equal(sprite.headers.get('content-type'),'image/png')
+ assert.ok(Buffer.from(await sprite.arrayBuffer()).equals(readFileSync(new URL('./web/sprites/car-0-0.png',import.meta.url))))
  for(let i=0;i<3;i++){
   const res=await fetch(url+'/music'+i+'.wav')
   assert.equal(res.status,200)

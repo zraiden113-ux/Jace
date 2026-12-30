@@ -84,7 +84,8 @@ export function createGamePlugin(host){
  const rooms=new Map()
  function notify(r){host.notifyChannel(r.channel,r.id,true)}
  function person(c,u,i){
-  let a=host.getProfiles(host.getChannelSpaceId(c),[u])[u]
+  const space=host.getChannelSpaceId(c)
+  let a=space?host.getProfiles(space,[u])[u]:null
   return player(u,(a?.nickname||a?.displayName||a?.username||'Piloto').slice(0,22),i)
  }
  function snap(r,u,error=''){

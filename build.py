@@ -4,7 +4,7 @@ import wave, json, tarfile, hashlib, sys, shutil, subprocess, os, re
 from urllib.parse import urlsplit
 base=Path(__file__).resolve().parent
 web=base/'web'
-version=os.environ.get('JACE_VERSION', '0.1.0')
+version=os.environ.get('JACE_VERSION', '0.1.2')
 if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
     raise SystemExit('Versão inválida. Use MAJOR.MINOR.PATCH.')
 sources=['2657f91f7397','b3e92c887422','c03115bb0948']
@@ -34,6 +34,9 @@ def pack(url):
     dist.mkdir(exist_ok=True)
     target=dist/f'jace-plugin-{version}.tar.gz'
     files=['server.mjs']+['web/'+x for x in ['index.html','style.css','client.js','art.js','cars-data.js','cars.js','track.js','sound.js','cover.png','icon.png','music0.wav','music1.wav','music2.wav']]
+    sprites=sorted((web/'sprites').glob('*.png'))
+    if len(sprites)!=39:raise SystemExit('São necessárias 39 imagens de carros.')
+    files += [p.relative_to(base).as_posix() for p in sprites]
     with tarfile.open(target,'w:gz',format=tarfile.USTAR_FORMAT) as tar:
         for name in files:
             info=tar.gettarinfo(str(base/name),arcname=name)
@@ -45,11 +48,17 @@ def pack(url):
         assert sum(x.size for x in tar)<100*1024**2
         for name in files:assert tar.extractfile(name).read()==(base/name).read_bytes()
     spec=dict(schemaVersion=1,apiVersion=1,id='jace',name='JACE',version=version,
-        permissions=['voice.presence','profiles.read'],author='Jace',description='Corridas antigravidade para um a seis pilotos. Três pistas, 13 carros e bots.',
+        permissions=['voice.presence','profiles.read'],author='Jace',license='UNLICENSED',homepage='https://github.com/zraiden113-ux/Jace',description='Corridas antigravidade para um a seis pilotos. Três pistas, 13 carros e bots.',
         minPlayers=1,maxPlayers=6,capabilities=dict(ranking=False,bots=True),
         bundle=dict(url=url,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),sizeBytes=target.stat().st_size),
         entry=dict(server='server.mjs',client='web/index.html',icon='web/icon.png',cover='web/cover.png'))
-    (dist/'manifest.json').write_text(json.dumps(spec,indent=2,ensure_ascii=False),encoding='utf8')
+    # Required by the VeyVox manifest parser before it starts the plugin.
+    for field,limit in [('name',64),('description',500),('author',100),('license',64)]:
+        if not isinstance(spec.get(field),str) or not 0<len(spec[field].strip())<=limit:
+            raise SystemExit(f'Manifesto inválido: {field}')
+    for path in spec['entry'].values():
+        if path not in files:raise SystemExit(f'Entrada ausente no pacote: {path}')
+    (dist/'manifest.json').write_text(json.dumps(spec,indent=2,ensure_ascii=False)+'\n',encoding='utf8')
 if __name__=='__main__':
     integrate(Path(sys.argv[1]) if len(sys.argv)>1 else web)
     if len(sys.argv)>2:pack(sys.argv[2])

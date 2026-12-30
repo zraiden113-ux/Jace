@@ -5,7 +5,7 @@ let carSpritesLoading=typeof carSpriteData!=='undefined'&&typeof Image!=='undefi
 let carSpritesError=false;
 function hexRGB(s){return [1,3,5].map(n=>parseInt(s.slice(n,n+2),16)||0)}
 function makeCarCanvas(w,h){const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;return canvas}
-function decodeCar(src){return new Promise((resolve,reject)=>{let img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('Imagem do carro indisponivel'));img.src='data:image/png;base64,'+src})}
+function decodeCar(src){return new Promise((resolve,reject)=>{let img=new Image();img.crossOrigin='anonymous';img.onload=()=>resolve(img);img.onerror=()=>reject(Error('Imagem do carro indisponivel: '+src));img.src=src})}
 async function prepareCars(){
  const {w,h,images}=carSpriteData;
  // Limit concurrent decoding to keep startup memory bounded.

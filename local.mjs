@@ -22,9 +22,9 @@ export const server=http.createServer(async(req,res)=>{
    res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));return
   }
   let path=req.url==='/'?'index.html':req.url.slice(1)
-  if(!/^[a-z0-9-]+\.(js|css|html|wav)$/.test(path))return res.writeHead(404).end()
+  if(!/^(?:[a-z0-9-]+\.(?:js|css|html|wav|png)|sprites\/car-\d+-\d+\.png)$/.test(path))return res.writeHead(404).end()
   let data=await readFile(new URL('./web/'+path,import.meta.url))
-  res.setHeader('Content-Type',({js:'text/javascript',css:'text/css',html:'text/html',wav:'audio/wav'})[path.split('.')[1]])
+  res.setHeader('Content-Type',({js:'text/javascript',css:'text/css',html:'text/html',wav:'audio/wav',png:'image/png'})[path.split('.').at(-1)])
   res.end(data)
  }catch(e){res.writeHead(400).end(JSON.stringify({failure:e.message}))}
 })
