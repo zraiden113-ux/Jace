@@ -3,7 +3,7 @@
   "apiVersion": 1,
   "id": "jace",
   "name": "JACE",
-  "version": "0.10.4",
+  "version": "0.2.0",
   "permissions": [
     "voice.presence",
     "profiles.read"
@@ -11,7 +11,7 @@
   "author": "Jace",
   "license": "UNLICENSED",
   "homepage": "https://github.com/zraiden113-ux/Jace",
-  "description": "Corridas antigravidade para um a seis pilotos. Três pistas, 13 carros e bots.",
+  "description": "Corridas antigravidade para um a seis pilotos. Três pistas, 13 carros, caixas de itens e bots.",
   "minPlayers": 1,
   "maxPlayers": 6,
   "capabilities": {
@@ -19,9 +19,9 @@
     "bots": true
   },
   "bundle": {
-    "url": "https://github.com/zraiden113-ux/Jace/releases/download/v0.10.4/jace-plugin-0.10.4.tar.gz",
-    "sha256": "6239b00ef314c9bb85115f5cbe78ffcf3774d9bfa565c21c743a6812b50e2236",
-    "sizeBytes": 31503823
+    "url": "https://github.com/zraiden113-ux/Jace/releases/download/v0.2.0/jace-plugin-0.2.0.tar.gz",
+    "sha256": "64796cba40263146cbddda1253d6b9e8dc9b672c1d42d98df6c6dee86440b469",
+    "sizeBytes": 31546850
   },
   "entry": {
     "server": "server.mjs",
