@@ -3,7 +3,7 @@
   "apiVersion": 1,
   "id": "jace",
   "name": "JACE",
-  "version": "0.2.0",
+  "version": "0.20.1",
   "permissions": [
     "voice.presence",
     "profiles.read"
@@ -19,9 +19,9 @@
     "bots": true
   },
   "bundle": {
-    "url": "https://github.com/zraiden113-ux/Jace/releases/download/v0.2.0/jace-plugin-0.2.0.tar.gz",
-    "sha256": "64796cba40263146cbddda1253d6b9e8dc9b672c1d42d98df6c6dee86440b469",
-    "sizeBytes": 31546850
+    "url": "https://github.com/zraiden113-ux/Jace/releases/download/v0.20.1/jace-plugin-0.20.1.tar.gz",
+    "sha256": "b6610a014f66c8aa69284c7835f7b63813b754b0378dd9bed978afdc03c3a08b",
+    "sizeBytes": 31546820
   },
   "entry": {
     "server": "server.mjs",
