@@ -10,6 +10,12 @@ Para jogar imediatamente contra bots sem instalar Node, abra o arquivo JACE-JOGA
 
 13 carros fictícios com carrocerias próprias (SUVs, sedãs, compactos e esportivo). Todos possuem quatro propulsores e pintura personalizável. Pistas com 26 unidades de largura (antes 20). A física resolve contatos entre carros, com deslocamento, alteração de velocidade e faíscas. Motores e colisões usam áudio sintetizado em tempo real, que varia de acordo com a velocidade, aceleração e proximidade dos adversários. O botão Som controla a trilha e os efeitos.
 
+## Áudio e desempenho
+
+O botão **Áudio** abre os controles de volume geral, música e efeitos. As preferências são salvas no navegador pelo VeyVox. A garagem inclui 14 cores prontas e mantém a opção de cor personalizada. A faixa original **Arrancada de Aço**, um rock instrumental de corrida, toca no menu e na garagem. Cada circuito mantém sua própria música durante a corrida.
+
+O desenho reduz os detalhes distantes e ajusta a resolução gradualmente quando o dispositivo demora a renderizar. A síntese dos motores é atualizada a 20 Hz, e as chamadas ao servidor continuam agrupadas e espaçadas.
+
 ## Operação
 
 O líder cria uma sala no seletor do Veyvox e escolhe o circuito. Cada jogador escolhe sua carroceria e pintura. O botão de bots completa o grid. Uma nova pessoa pode ocupar a vaga de um bot antes da largada. Alterar a pista limpa as confirmações. Os convidados confirmam e o líder inicia a corrida. Quem sai durante a corrida passa o controle para a CPU. O líder pode solicitar revanche após a classificação.
@@ -24,14 +30,14 @@ As três composições instrumentais originais já estão incluídas e são sele
 | Neon 88 | Aço e Neon | Metal industrial e sintetizadores, 160 BPM |
 | Baía Solar | Marés de Silício | Eletrônica atmosférica com breakbeat, 128 BPM |
 
-Para reproduzir o processo de composição e renderização, rode node compose.mjs. O script cria music0.wav, music1.wav e music2.wav em web. O jogo já vem com os três WAVs renderizados. Adicionar_musicas.cmd permite trocar as faixas, se você tiver outros WAVs compatíveis. Reinicie o jogo após uma troca.
+Para reproduzir o processo de composição e renderização, rode node compose.mjs. O script cria music0.wav, music1.wav, music2.wav e menu.wav em web. Use node compose.mjs --menu para gerar apenas a faixa do menu. O jogo já vem com os quatro WAVs renderizados. Adicionar_musicas.cmd permite trocar as faixas dos circuitos, se você tiver outros WAVs compatíveis. Reinicie o jogo após uma troca.
 
 ## Preparação
 
 Use Node 22 ou mais recente e Python 3.11+. Não há pacotes npm ou pip para instalar. Rode os comandos dentro de Jace.
 
 - node test.mjs testa as três corridas, bots, acesso à sala e coordenadas do desenho.
-- node music-test.mjs verifica os três WAVs, o acesso HTTP local, a correspondência das pistas e a reprodução solicitada.
+- node music-test.mjs verifica os quatro WAVs, o acesso HTTP local, a correspondência das pistas e a reprodução solicitada.
 - node audio-test.mjs verifica a síntese, a aceleração, a colisão e o silêncio.
 - node bridge-test.mjs simula duas interfaces conectadas à API v1 do plugin. O teste usa um contexto Canvas simulado e verifica o pedido da música, sem reproduzir áudio.
 - python build.py PASTA_DOS_WAV verifica os três WAVs (60 s, PCM estéreo 16 bits) instalados em web. A pasta opcional pode conter os arquivos anteriores do Sound caso você queira substituí-los.
@@ -39,13 +45,13 @@ Use Node 22 ou mais recente e Python 3.11+. Não há pacotes npm ou pip para ins
 
 ## Distribuição Veyvox
 
-Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.10.3`. O workflow Release VeyVox executa os testes, publica o pacote e o manifesto na release e atualiza o manifesto na branch `main`.
+Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.10.4`. O workflow Release VeyVox executa os testes, publica o pacote e o manifesto na release e atualiza o manifesto na branch `main`.
 
 Instale no VeyVox pelo [manifesto RAW](https://raw.githubusercontent.com/zraiden113-ux/Jace/main/manifest.json). O endereço permanece igual nas próximas versões.
 
 O processo manual também está disponível.
 
-1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-0.10.3.tar.gz.
+1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-0.10.4.tar.gz.
 2. Rode python build.py web URL_HTTPS_DO_ARQUIVO com os WAVs já incorporados. O script testa o servidor e o cliente e verifica conteúdo, tamanho e hash do pacote.
 3. Hospede os dois arquivos gerados em dist. O endereço do tar.gz deve coincidir com o que foi passado ao script. O manifesto é específico para esse arquivo.
 4. O administrador da instância instala pela URL HTTPS do manifest.json em Configurações da instância > Jogos. Permissões solicitadas são presença no canal de voz e leitura de perfis. Não há XP externo.

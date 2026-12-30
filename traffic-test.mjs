@@ -16,7 +16,7 @@ const room=game.createRoom('voice','p0').roomId
 const clients=[]
 function browser(id){
  const events={},els={},requests=[];let driveCount=0,interval,failedAt
- function element(){return {hidden:false,style:{setProperty(){}},classList:{toggle(){}},children:[],append(...x){this.children.push(...x)},replaceChildren(){this.children=[]}}}
+ function element(){return {hidden:false,style:{setProperty(){}},classList:{toggle(){}},children:[],setAttribute(k,v){this[k]=v},append(...x){this.children.push(...x)},replaceChildren(){this.children=[]}}}
  const parent={postMessage(m){
   if(m.type==='game:ready')deliver({type:'host:init',roomId:room,user:{id},focused:true})
   if(m.type!=='game:api_request')return

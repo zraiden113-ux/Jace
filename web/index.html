@@ -1,7 +1,14 @@
 <!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>JACE • Corrida orbital</title>
 <link rel="stylesheet" href="style.css">
 <canvas></canvas>
-<header><b>JACE</b><span id="info">VEYVOX　 /　 RACING</span><button id="sound">♫ Som</button><button id="exit">Sair</button></header>
+<header><b>JACE</b><span id="info">VEYVOX　 /　 RACING</span><button id="sound" aria-expanded="false" aria-controls="audioPanel">♫ Áudio</button><button id="exit">Sair</button></header>
+<section id="audioPanel" aria-label="Configurações de áudio" hidden>
+<strong>Volume</strong>
+<label for="volumeMaster">Geral <output id="volumeMasterValue">75%</output></label><input id="volumeMaster" type="range" min="0" max="100" value="75">
+<label for="volumeMusic">Música <output id="volumeMusicValue">50%</output></label><input id="volumeMusic" type="range" min="0" max="100" value="50">
+<label for="volumeEffects">Efeitos <output id="volumeEffectsValue">80%</output></label><input id="volumeEffects" type="range" min="0" max="100" value="80">
+<button id="muteAudio" aria-pressed="false">Silenciar áudio</button>
+</section>
 <main id="home" hidden><small>JACE　 /　 MULTIPLAYER</small><h1>Entre no grid</h1><input maxlength="16" id="name" placeholder="Seu apelido"><button class="go" id="create">Criar sala ↗</button><section id="rooms"></section></main>
 <div id="loading"><div class="loadspinner"></div><strong>Preparando a garagem</strong><small id="loadMessage">Carregando os 13 carros</small><button id="retryLoad" hidden onclick="location.reload()">Tentar novamente</button></div>
 <div id="lobby" hidden>

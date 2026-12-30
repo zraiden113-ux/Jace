@@ -20,11 +20,12 @@ const profiles=[
  [2.15,1.34,-.53,.90,1.90,.99,.53,.72,.78,'wedge']
 ]
 const circuits=['Órbita Zero','Neon 88','Baía Solar']
-let W,H,F,resizeRevision=0
+let W,H,F,resizeRevision=0,renderQuality=1
 function resize(){
  resizeRevision++
- if(!innerWidth||!innerHeight){W=H=0;return};W=cv.width=Math.min(1600,innerWidth*Math.min(devicePixelRatio,1.35))
- H=cv.height=W*innerHeight/innerWidth;F=Math.min(W*.81,H*1.42)
+ if(!innerWidth||!innerHeight){W=H=0;return}
+ W=cv.width=Math.max(1,Math.round(Math.min(1600,innerWidth*Math.min(devicePixelRatio,1.35))*renderQuality))
+ H=cv.height=Math.max(1,Math.round(W*innerHeight/innerWidth));F=Math.min(W*.81,H*1.42)
 }
 resize();addEventListener('resize',resize)
 function poly(c,...pts){

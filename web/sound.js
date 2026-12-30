@@ -6,7 +6,7 @@ const raceSound=(()=>{
    if(!ctx){
     const AC=window.AudioContext||window.webkitAudioContext
     if(!AC)return
-    ctx=new AC();master=ctx.createGain();master.gain.value=0;master.connect(ctx.destination)
+    ctx=new AC();master=ctx.createGain();master.gain.value=enabled?volume*.68:0;master.connect(ctx.destination)
     const n=ctx.sampleRate*2
     noise=ctx.createBuffer(1,n,ctx.sampleRate)
     const data=noise.getChannelData(0);let last=0
@@ -31,10 +31,13 @@ const raceSound=(()=>{
   }catch(e){console.warn('Audio init',e)}
  }
  function set(p,v,t=.08){if(!ctx)return;p.setTargetAtTime(v,ctx.currentTime,t)}
- function settings(on,v=1){enabled=on;volume=Math.min(1,Math.max(0,Number.isFinite(v)?v:1));if(ctx)set(master.gain,enabled?volume*.68:0)}
+ function settings(on,v=1){
+  v=Math.min(1,Math.max(0,Number.isFinite(v)?v:1))
+  if(enabled===on&&volume===v)return
+  enabled=on;volume=v;if(ctx)set(master.gain,enabled?volume*.68:0)
+ }
  function update(me,cars,key){
   if(!ctx||!motor)return
-  set(master.gain,enabled?volume*.68:0)
   let active=!!me&&!me.time,throttle=key&1?1:0,v=active?Math.max(0,me.v):0,boost=active&&me.turbo>0
   const load=active?Math.min(1,v/125):0
   const hz=46+v*.90+throttle*9+(boost?32:0)+(me?.model||0)*1.7

@@ -15,12 +15,18 @@ function render(k,me,players,t){
   pts.push({x:W/2+(x-me.x*.87)*s,y:H*.375+(3.85+high(D,k)-high(d,k)+slope*z)*s,s,d})
   dx+=curve(d,k)*.079;x+=dx
  }
- let cars=players.map(p=>({p,d:p.d-me.d})).filter(a=>a.d>=-3&&a.d<360).sort((a,b)=>b.d-a.d)
+ // Bucket cars by road segment so each segment only visits its own cars.
+ const cars=[]
+ for(const p of players){
+  const i=Math.floor((p.d-base)/4)
+  if(i>=0&&i<84)(cars[i]??=[]).push(p)
+ }
+ for(const group of cars)if(group?.length>1)group.sort((a,b)=>b.d-a.d)
  for(let i=83;i>=0;i--){
   let a=pts[i],b=pts[i+1],d=a.d,n=Math.floor(d/192),j=d-n*192
   let A=(u,h=0)=>[a.x+u*a.s,a.y-h*a.s],B=(u,h=0)=>[b.x+u*b.s,b.y-h*b.s]
   function stripe(c,u,v,h=0){poly(c,A(u,h),A(v,h),B(v,h),B(u,h))}
-  if(i>2&&d%48===0)for(let sign of [-1,1]){
+  if(i>2&&d%(i>42?96:48)===0)for(let sign of [-1,1]){
    let u=sign*(19+rand(d)*8),p=A(u),s=a.s
    if(k===1){
     let h=15+rand(d+sign)*76
@@ -36,6 +42,10 @@ function render(k,me,players,t){
   stripe(k===2?(d%16?'#627997':'#7188a4'):(d%16?'#202645':'#292f53'),-13,13)
   stripe('#09142c55',-6.5,6.5)
   for(let sign of [-1,1]){
+   if(i>42){
+    stripe(accent,sign*12.4,sign*12.7)
+    continue
+   }
    stripe('#ffffff53',sign*10.5,sign*10.59)
    if(d%24<12)stripe('#ffffff66',sign*3.25,sign*3.36)
    let u=sign*12.7
@@ -59,8 +69,7 @@ function render(k,me,players,t){
    poly(accent,A(-13,8),A(13,8),A(13,6),A(-13,6))
    g.fillStyle='#101326';g.textAlign='center';g.font='italic 1000 '+1.65*a.s+'px Arial';g.fillText('J A C E',...A(0,6.38))
   }
-  for(let {p} of cars){
-   if(p.d<d||p.d>=d+4)continue
+  for(let p of cars[i]||[]){
    let u=(p.d-d)/4,s=F/(p.d-D)
    // Interpolate road in camera space to keep the chassis steady across segment boundaries.
    let X=W/2+((a.x-W/2)/a.s*(1-u)+(b.x-W/2)/b.s*u+p.x)*s

@@ -1,7 +1,7 @@
 import {writeFileSync,mkdirSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {dirname,join} from 'node:path'
-// Three newly composed, original instrumentals for JACE. No sampled songs.
+// Original instrumentals for JACE. No sampled songs.
 const RATE=32000,N=60*RATE,TAU=Math.PI*2
 const root=dirname(fileURLToPath(import.meta.url)),out=join(root,'web')
 mkdirSync(out,{recursive:true})
@@ -237,6 +237,40 @@ function chill(){
  }
  echo(lead,.75,.28);reverb(harmony,.115);reverb(lead,.09)
 }
+function menu(){
+ reset(128,3)
+ const roots=[40,40,43,45,40,38,36,38]
+ const figures=[
+  [[0,.42,0],[.75,.20,0],[1,.20,0],[1.5,.38,7],[2,.42,0],[2.75,.22,3],[3.25,.52,5]],
+  [[0,.42,0],[.75,.22,0],[1.25,.22,7],[1.75,.20,0],[2,.65,3],[3,.20,0],[3.5,.32,7]],
+  [[0,.72,0],[1,.35,7],[1.75,.22,0],[2,.42,3],[2.75,.22,5],[3.25,.54,0]]
+ ]
+ const melody=[[.25,0,.55],[1,3,.38],[1.5,7,.64],[2.5,10,.34],[3,7,.64],[4.25,12,.58],[5,10,.38],[5.5,7,.60],[6.5,5,.36],[7,3,.70]]
+ for(let b=0;b<32;b++){
+  const at=b*4,r=roots[b%8],chorus=(b>=8&&b<16)||(b>=24),breakdown=b>=16&&b<20
+  const fig=breakdown?[[0,.75,0],[1.5,.25,0],[2,.75,7],[3.5,.25,3]]:chorus?figures[2]:figures[b%2]
+  for(const [t,d,j] of fig){
+   const n=r+j,type=chorus||breakdown?'open':'muted'
+   for(const pan of [-.78,.78]){
+    const start=at+t+(pan>0?.009:0)
+    note(guitar,type,n,start,d,.27,pan)
+    note(guitar,type,n+7,start,d,.16,pan,1)
+   }
+   note(bass,'bass',n-12,at+t,d,.46)
+   hit('kick',at+t,.86)
+  }
+  hit('snare',at+1,.91,-.07);hit('snare',at+3,.95,-.07)
+  for(let i=0;i<8;i++)hit(i===7&&b%4===3?'openhat':'hat',at+i*.5,i%2?.17:.25,i%2?-.34:.32,i%3)
+  if(b%8===0||b===20)hit('crash',at,.59,.26)
+  if(b%4===3){hit('tom',at+3.25,.45,-.3,1);hit('tom',at+3.5,.51,.3,0)}
+  if(chorus)chord(harmony,'pad',[r+12,r+19],at,3.9,.045)
+ }
+ for(const b of [4,8,12,20,24,28]){
+  const shift=b===12||b===28?3:0
+  for(const [t,n,d] of melody)note(lead,'lead',64+n+shift,b*4+t,d,.19,-.03)
+ }
+ echo(lead,.75,.23);reverb(lead,.075);reverb(guitar,.035)
+}
 function finish(k){
  const l=new Float32Array(N),r=new Float32Array(N)
  let peak=0,sum=0,prevL=0,prevR=0,highL=0,highR=0
@@ -259,8 +293,10 @@ function finish(k){
   data.writeInt16LE(Math.round(clip(l[i]*fx,-32767,32767)),44+i*4)
   data.writeInt16LE(Math.round(clip(r[i]*fx,-32767,32767)),46+i*4)
  }
- writeFileSync(join(out,'music'+k+'.wav'),data)
- console.log('music'+k+'.wav',bpm+' BPM', '60 s', 'RMS '+(20*Math.log10(Math.sqrt(sum/N)*scale)).toFixed(1)+' dBFS','peak -1.0 dBFS')
+ const name=k===3?'menu.wav':'music'+k+'.wav'
+ writeFileSync(join(out,name),data)
+ console.log(name,bpm+' BPM', '60 s', 'RMS '+(20*Math.log10(Math.sqrt(sum/N)*scale)).toFixed(1)+' dBFS','peak -1.0 dBFS')
  cache.clear();drums=bass=harmony=lead=guitar=fx=null
 }
-for(const [k,compose] of [trance,metal,chill].entries()){compose();finish(k)}
+if(!process.argv.includes('--menu'))for(const [k,compose] of [trance,metal,chill].entries()){compose();finish(k)}
+menu();finish(3)

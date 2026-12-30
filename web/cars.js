@@ -48,6 +48,6 @@ function renderCarSprite(m,c,X,Y,S,yaw,roll,t,boost=false,view=2){
  const {scale,ox,oy}=carSpriteData;
  g.save();g.translate(X,Y);g.rotate(roll||0);
  if(boost){for(const side of [-1,1]){halo('#26eaffb0',side*S*1.12,S*.29,S*.92);halo('#cdfdff',side*S*1.12,S*.29,S*.42)}}
- g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
+ g.imageSmoothingEnabled=true;g.imageSmoothingQuality=view===2?'medium':'high';
  const k=S/scale;g.drawImage(sprite,-ox*k,-oy*k,sprite.width*k/carPixelScale,sprite.height*k/carPixelScale);g.restore();return true;
 }

@@ -2,8 +2,9 @@ import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {server} from './local.mjs'
 const files=[]
-for(let i=0;i<3;i++){
- const buf=readFileSync(new URL('./web/music'+i+'.wav',import.meta.url))
+const names=['music0.wav','music1.wav','music2.wav','menu.wav']
+for(const name of names){
+ const buf=readFileSync(new URL('./web/'+name,import.meta.url))
  assert.equal(buf.toString('ascii',0,4),'RIFF')
  assert.equal(buf.toString('ascii',8,12),'WAVE')
  assert.equal(buf.readUInt16LE(20),1)
@@ -18,12 +19,12 @@ for(let i=0;i<3;i++){
  assert.ok(20*Math.log10(Math.sqrt(sum/((buf.length-44)/2))/32768)>-22)
  files.push(buf)
 }
-for(let i=0;i<3;i++)for(let j=i+1;j<3;j++)assert.ok(!files[i].equals(files[j]))
+for(let i=0;i<files.length;i++)for(let j=i+1;j<files.length;j++)assert.ok(!files[i].equals(files[j]))
 await new Promise((resolve,reject)=>server.listen(0,'127.0.0.1',resolve).once('error',reject))
 try{
  const url='http://127.0.0.1:'+server.address().port
- for(let i=0;i<3;i++){
-  const res=await fetch(url+'/music'+i+'.wav')
+ for(let i=0;i<names.length;i++){
+  const res=await fetch(url+'/'+names[i])
   assert.equal(res.status,200)
   assert.equal(res.headers.get('content-type'),'audio/wav')
   assert.ok(Buffer.from(await res.arrayBuffer()).equals(files[i]))
@@ -37,5 +38,5 @@ try{
  }
  const result=await api({type:'start'})
  assert.equal(result.phase,'playing');assert.equal(result.track,2)
- console.log('OK: 3 original tracks, 60s each, valid PCM stereo, distinct, exact local HTTP delivery.')
+ console.log('OK: 4 original tracks, 60s each, valid PCM stereo, distinct, exact local HTTP delivery.')
 }catch(error){console.error(error);process.exitCode=1}finally{server.close();process.exit(process.exitCode||0)}

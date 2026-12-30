@@ -1,10 +1,28 @@
 const $=id=>document.getElementById(id),embedded=parent!==window,post=data=>parent.postMessage(data,'*')
 const REQUEST_GAP=1100, LOBBY_INTERVAL=15000, MAX_PREDICTION=4.5
-let state,room,uid,me,key=0,keyboardBits=0,touchBits=new Map(),seq=0,pending=new Map(),busy=false,next=0,music=true,muted=false,track=-1,expiry
+const carPaints=[
+ ['Vermelho','#ff623d'],['Laranja','#ff9b32'],['Dourado','#e7b840'],['Amarelo','#ebff54'],
+ ['Verde','#25c76b'],['Verde-floresta','#12603e'],['Ciano','#40edff'],['Azul','#3675e8'],
+ ['Roxo','#b095ff'],['Rosa','#ff4999'],['Branco','#fafafa'],['Prata','#a7b3c4'],
+ ['Grafite','#424b58'],['Preto','#151820']
+]
+let state,room,uid,me,key=0,keyboardBits=0,touchBits=new Map(),seq=0,pending=new Map(),busy=false,next=0,muted=false,track=null,expiry
 let lastRequest=-Infinity,retryAt=0,failures=0,requestGap=REQUEST_GAP,stableResponses=0,invalidated=false,serverOffset=0,inputSerial=0,acked=0,inputHistory=[],predictions=new Map(),predictionWorld=null,lastHud=-Infinity
 let localAudio=new Audio()
-localAudio.loop=true;localAudio.volume=.38
-let effectsVolume=1,focused=true,visible=true,features={},impacts=new Map()
+localAudio.loop=true
+let effectsVolume=1,focused=true,visible=true,features={},impacts=new Map(),audioReady=false,hostEffects=1
+let audioPrefs={master:.75,music:.5,effects:.8,muted:false},musicLevel=-1,lastSoundUpdate=-Infinity,volumeTimer,saveTimer,prefsEdited=false
+const audioPrefsKey='jace.audio.v1'
+function loadAudioPrefs(value){
+ try{
+ const saved=JSON.parse(value||'null')
+ if(saved){
+  for(const k of ['master','music','effects'])if(Number.isFinite(saved[k]))audioPrefs[k]=Math.max(0,Math.min(1,saved[k]))
+  audioPrefs.muted=saved.muted===true
+ }
+ }catch{}
+}
+if(!embedded)try{loadAudioPrefs(localStorage.getItem(audioPrefsKey))}catch{}
 const gameKeys=['KeyW','KeyA','KeyS','KeyD','Escape']
 function raceClock(){return state?.start==null?0:(Date.now()+serverOffset-state.start)/1000}
 function recordInput(k){
@@ -18,20 +36,65 @@ function recordInput(k){
 }
 function clearInput(){keyboardBits=0;touchBits.clear();if(key!==0){key=0;recordInput(0)}}
 function updateInput(){let old=key;key=keyboardBits;for(const bit of touchBits.values())key|=bit;if(key!==old)recordInput(key)}
-function relayKey(e){if(features.keyEvents&&!e.repeat&&e.code)post({type:'game:key_event',code:e.code,down:e.type==='keydown'})}
+function relayKey(e){
+ if(e.type==='keydown'&&!embedded&&track&&localAudio.paused)localAudio.play().catch(()=>{})
+ if(features.keyEvents&&!e.repeat&&e.code)post({type:'game:key_event',code:e.code,down:e.type==='keydown'})
+}
 addEventListener('keydown',relayKey,true);addEventListener('keyup',relayKey,true)
 function audio(){
- raceSound.settings(music&&!muted&&focused,effectsVolume)
- let k=music&&!muted&&focused&&state?.phase==='playing'?state.track:-1
- if(k===track)return
- track=k
- if(embedded)post(k<0?{type:'game:audio_music_pause'}:{type:'game:audio_music_play',assetPath:'music'+k+'.wav',volume:.38,loop:true})
- else{
-  localAudio.pause()
-  if(k>=0){localAudio.src='music'+k+'.wav';localAudio.play().catch(()=>warn('Música indisponível'))}
+ const audible=audioReady&&!audioPrefs.muted&&!muted&&focused&&visible
+ effectsVolume=audioPrefs.master*audioPrefs.effects*hostEffects
+ raceSound.settings(audible,effectsVolume)
+ const level=audible?audioPrefs.master*audioPrefs.music:0
+ const k=level>0?(state?.phase==='playing'?'music'+state.track+'.wav':'menu.wav'):null
+ if(embedded){
+  if(k!==track){
+   clearTimeout(volumeTimer)
+   post(k?{type:'game:audio_music_play',assetPath:k,volume:level,loop:true}:{type:'game:audio_music_pause'})
+  }else if(k&&level!==musicLevel){
+   clearTimeout(volumeTimer)
+   volumeTimer=setTimeout(()=>post({type:'game:audio_music_volume',volume:musicLevel}),100)
+  }
+ }else{
+  localAudio.volume=level
+  if(k!==track){
+   localAudio.pause()
+   if(k){localAudio.src=k;localAudio.play().catch(()=>{})}
+  }
+ }
+ track=k;musicLevel=level
+}
+function showAudioPrefs(){
+ for(const [id,k] of [['volumeMaster','master'],['volumeMusic','music'],['volumeEffects','effects']]){
+  const n=Math.round(audioPrefs[k]*100)
+  $(id).value=n;$(id+'Value').textContent=n+'%'
+ }
+ $('muteAudio').textContent=audioPrefs.muted?'Ativar áudio':'Silenciar áudio'
+ $('muteAudio').setAttribute('aria-pressed',String(audioPrefs.muted))
+}
+function saveAudioPrefs(){
+ prefsEdited=true
+ clearTimeout(saveTimer)
+ saveTimer=setTimeout(()=>{
+  const value=JSON.stringify(audioPrefs)
+  if(embedded)post({type:'game:storage_set',key:audioPrefsKey,value})
+  else try{localStorage.setItem(audioPrefsKey,value)}catch{}
+ },350)
+}
+for(const [id,k] of [['volumeMaster','master'],['volumeMusic','music'],['volumeEffects','effects']]){
+ $(id).oninput=e=>{
+  audioPrefs[k]=Math.max(0,Math.min(1,Number(e.target.value)/100))
+  showAudioPrefs();saveAudioPrefs();audio()
  }
 }
-$('sound').onclick=()=>{raceSound.unlock();music=!music;$('sound').textContent=music?'♫ Som':'Som desligado';audio()}
+$('sound').onclick=()=>{
+ raceSound.unlock()
+ if(!embedded&&track&&localAudio.paused)localAudio.play().catch(()=>{})
+ const panel=$('audioPanel');panel.hidden=!panel.hidden
+ $('sound').setAttribute('aria-expanded',String(!panel.hidden))
+}
+$('muteAudio').onclick=()=>{audioPrefs.muted=!audioPrefs.muted;showAudioPrefs();saveAudioPrefs();audio()}
+showAudioPrefs()
 function warn(s){$('alert').textContent=s;clearTimeout(expiry);expiry=setTimeout(()=>$('alert').textContent='',3200)}
 function request(body){
  if(!embedded)return fetch('/api',{method:'POST',body:JSON.stringify({room,uid,body,name:$('name').value})}).then(async r=>{let data=await r.json();if(!r.ok||data.failure)throw Object.assign(Error(data.failure||'Falha de conexão'),{status:r.status});return data})
@@ -46,14 +109,18 @@ addEventListener('message',e=>{
  if(!embedded||e.source!==parent||!e.data)return
  let m=e.data
  if(m.type==='host:init'){
-  room=m.roomId;uid=m.user.id;muted=m.audio?.deafened;effectsVolume=Number.isFinite(m.audio?.sfxVolume)?m.audio.sfxVolume:1;focused=m.focused!==false;visible=m.visible!==false;features=m.features||{}
+  room=m.roomId;uid=m.user.id;muted=!!m.audio?.deafened;hostEffects=Number.isFinite(m.audio?.sfxVolume)?Math.max(0,Math.min(1,m.audio.sfxVolume)):1;focused=m.focused!==false;visible=m.visible!==false;features=m.features||{};audioReady=true
+  post({type:'game:storage_get',requestId:'audio_prefs',key:audioPrefsKey});audio()
   if(features.keyEvents)post({type:'game:set_keys',codes:gameKeys})
   send('join')
  }
  if(m.type==='host:api_response')pending.get(m.requestId)?.(m)
- if(m.type==='host:audio_changed'){muted=m.deafened;effectsVolume=Number.isFinite(m.sfxVolume)?m.sfxVolume:1;audio()}
+ if(m.type==='host:storage_response'&&m.requestId==='audio_prefs'&&m.key===audioPrefsKey&&!prefsEdited){
+  loadAudioPrefs(m.value);showAudioPrefs();audio()
+ }
+ if(m.type==='host:audio_changed'){muted=!!m.deafened;hostEffects=Number.isFinite(m.sfxVolume)?Math.max(0,Math.min(1,m.sfxVolume)):1;audio()}
  if(m.type==='host:focus_changed'){focused=m.focused!==false;if(!focused)clearInput();else next=0;audio()}
- if(m.type==='host:visibility_changed'){visible=m.visible!==false;if(!visible)clearInput();else next=0}
+ if(m.type==='host:visibility_changed'){visible=m.visible!==false;if(!visible)clearInput();else next=0;audio()}
  if(m.type==='host:ws_invalidated'&&(!m.roomId||m.roomId===room)){invalidated=true;next=0}
 })
 let queue=[],garageChoice=null,paintPending=0,garageView=0,garageUiKey=''
@@ -145,8 +212,8 @@ function updateGarageControls(r,host){
   if(uiKey===garageUiKey)return;garageUiKey=uiKey
   for(let id of ['models','colors','tracks'])$(id).replaceChildren()
   models.forEach((n,i)=>button('models',n,()=>paintChoice(i,selected().color),choice.model===i))
-  ;['#ff623d','#40edff','#b095ff','#ebff54','#ff4999','#fafafa'].forEach(color=>{
-   let b=button('colors','',()=>paintChoice(selected().model,color));b.title=color;b.style.background=color;b.classList.toggle('chosen',choice.color===color)
+  carPaints.forEach(([name,color])=>{
+   let b=button('colors','',()=>paintChoice(selected().model,color));b.title=name;b.setAttribute('aria-label',name);b.style.background=color;b.classList.toggle('chosen',choice.color.toLowerCase()===color)
   })
   if(document.activeElement!==$('paint'))$('paint').value=choice.color
   circuits.forEach((n,i)=>{
@@ -207,6 +274,7 @@ for(const [id,bit] of [['touchLeft',2],['touchRight',8],['touchBrake',4],['touch
 }
 addEventListener('pointerdown',()=>{if(!embedded&&track>=0&&localAudio.paused)localAudio.play().catch(()=>{})},{passive:true})
 async function local(){
+ audioReady=true;audio()
  $('home').hidden=false
  let join=async id=>{
   if(!$('name').value.trim())return warn('Digite seu apelido')
@@ -230,7 +298,7 @@ function begin(){
 }
 if(embedded)post({type:'game:ready',protocolVersion:1});else local()
 if(typeof carSpritesReady!=='undefined')carSpritesReady.then(begin);else begin()
-let prev=0,smooth={},garageKey='',lastFrame=-Infinity
+let prev=0,smooth={},garageKey='',lastFrame=-Infinity,renderCost=0,qualityFrames=0
 function frame(ms){
  requestAnimationFrame(frame)
  if(!visible||ms-lastFrame<16)return
@@ -239,6 +307,7 @@ function frame(ms){
  if(!W||!H||(typeof carSpritesLoading!=='undefined'&&carSpritesLoading))return;
  if(!me||state.phase!=='playing'){const c=selected(),m=c?.model||0,color=c?.color||'#ff623d',cacheKey=[W,H,resizeRevision,k,m,color,garageView].join('/');if(cacheKey!==garageKey){garage(k,m,color,0,garageView);garageKey=cacheKey}smooth={};prev=t;return}
  garageKey=''
+ const frameStart=performance.now()
  let dt=Math.min(.05,Math.max(0,t-prev));prev=t
  let clock=Math.max(state.clock,Math.min(raceClock(),state.clock+MAX_PREDICTION))
  advancePrediction(clock)
@@ -256,9 +325,16 @@ function frame(ms){
   const dist=Math.hypot(self.d-p.d,self.x-p.x)
   if(dist<38)raceSound.impact(p.force*(p.id===uid?1:.55*(1-dist/38)),(p.x-self.x)/12)
  }
- raceSound.update(clock>=0?self:null,cars,key)
+ if(ms-lastSoundUpdate>=50){raceSound.update(clock>=0?self:null,cars,key);lastSoundUpdate=ms}
  self.clock=clock
  render(k,self,cars,t)
+ // Adjust pixel density slowly to keep the race responsive on slower devices.
+ renderCost=renderCost*.96+(performance.now()-frameStart)*.04
+ if(++qualityFrames>=120){
+  qualityFrames=0
+  if(renderCost>14&&renderQuality>.7){renderQuality=Math.max(.7,renderQuality-.15);resize()}
+  else if(renderCost<6&&renderQuality<1){renderQuality=Math.min(1,renderQuality+.15);resize()}
+ }
  if(ms-lastHud<100)return
  lastHud=ms
  const ranking=[...cars].sort((a,b)=>(a.time||Infinity)-(b.time||Infinity)||b.d-a.d)
