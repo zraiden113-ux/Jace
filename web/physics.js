@@ -68,5 +68,57 @@ for(let i=0;i<r.players.length;i++)for(let j=i+1;j<r.players.length;j++){
  }
 }
 }
-return {drive,collide}
+// Twelve pickups per lap. Their positions are fixed for every participant.
+function boxPosition(k,id){
+ const lap=Math.floor(id/12),slot=id%12
+ return {d:lap*len[k]+(slot+.5)*len[k]/12,x:[-8,0,8,0,-8,8][slot%6]}
+}
+function itemStep(r,dt){
+ if(!r.boxReady)return
+ for(let i=0;i<r.players.length;i++){
+  const p=r.players[i]
+  if(p.time)continue
+  const pressed=r.clock<=p.keyUntil&&!!(p.key&16)
+  if(p.item&&((pressed&&!p.itemHeld)||(p.bot&&r.clock>=p.itemReady))){
+   const item=p.item;p.item=null
+   if(item==='boost'){p.turbo=Math.max(p.turbo,2);p.v=Math.max(p.v,115)}
+   else{
+    let target=null
+    if(item==='missile'){
+     let gap=Infinity
+     for(const q of r.players)if(q!==p&&!q.time&&q.d<p.d&&p.d-q.d<gap){target=q.id;gap=p.d-q.d}
+    }
+    r.hazards.push({id:++r.itemSeq,kind:item,owner:p.id,target,d:p.d-4,x:p.x,until:r.clock+(item==='mine'?9:3)})
+    if(r.hazards.length>24)r.hazards.shift()
+   }
+  }
+  p.itemHeld=pressed
+  if(p.item||p.d<0)continue
+  const lap=Math.floor(p.d/len[r.track]),slot=Math.floor((p.d-lap*len[r.track])/len[r.track]*12),id=lap*12+slot
+  if(id<0||id>=36||r.boxReady[id]>r.clock)continue
+  const box=boxPosition(r.track,id)
+  if(Math.abs(p.d-box.d)<3.4&&Math.abs(p.x-box.x)<2.5){
+   p.item=['boost','missile','mine'][(id*7+(++r.itemSeq)*11+i*5)%3]
+   p.itemReady=r.clock+1.2;r.boxReady[id]=r.clock+7
+  }
+ }
+ for(let i=r.hazards.length-1;i>=0;i--){
+  const h=r.hazards[i]
+  if(r.clock>=h.until){r.hazards.splice(i,1);continue}
+  const old=h.d
+  if(h.kind==='missile'){
+   const target=r.players.find(p=>p.id===h.target&&!p.time)
+   if(target)h.x+=clamp(target.x-h.x,-12*dt,12*dt)
+   h.d-=110*dt
+  }
+  for(const p of r.players){
+   if(p.id===h.owner||p.time||Math.abs(p.x-h.x)>2.5)continue
+   if(p.d>=Math.min(old,h.d)-2.7&&p.d<=Math.max(old,h.d)+2.7){
+    p.v*=.62;p.turbo=0;impact(r,p,.9)
+    r.hazards.splice(i,1);break
+   }
+  }
+ }
+}
+return {drive,collide,boxPosition,itemStep}
 })()

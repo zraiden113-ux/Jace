@@ -10,6 +10,12 @@ Para jogar imediatamente contra bots sem instalar Node, abra o arquivo JACE-JOGA
 
 13 carros fictícios com carrocerias próprias (SUVs, sedãs, compactos e esportivo). Todos possuem quatro propulsores e pintura personalizável. Pistas com 26 unidades de largura (antes 20). A física resolve contatos entre carros, com deslocamento, alteração de velocidade e faíscas. Motores e colisões usam áudio sintetizado em tempo real, que varia de acordo com a velocidade, aceleração e proximidade dos adversários. O botão Som controla a trilha e os efeitos.
 
+## Itens e minimapa
+
+Durante a corrida, o minimapa mostra a posição de cada piloto ao longo da volta. Passe pelas caixas luminosas para receber impulso, míssil ou mina. Pressione **X** ou toque no botão do item para usá-lo. Os mísseis buscam um rival atrás, e as minas ficam na pista por alguns segundos. As caixas reaparecem após sete segundos. Os bots também coletam e usam itens.
+
+As pistas são pré-calculadas para as três voltas. A projeção usa amostras armazenadas e suaviza a distância até o horizonte. Os carros têm novas entradas de ar, detalhes nas soleiras e difusores. A garagem oferece 24 pinturas prontas, incluindo vermelho.
+
 ## Áudio e desempenho
 
 O botão **Áudio** abre os controles de volume geral, música e efeitos. As preferências são salvas no navegador pelo VeyVox. A garagem inclui 14 cores prontas e mantém a opção de cor personalizada. A faixa original **Arrancada de Aço**, um rock instrumental de corrida, toca no menu e na garagem. Cada circuito mantém sua própria música durante a corrida.
@@ -45,13 +51,15 @@ Use Node 22 ou mais recente e Python 3.11+. Não há pacotes npm ou pip para ins
 
 ## Distribuição Veyvox
 
-Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.10.4`. O workflow Release VeyVox executa os testes, publica o pacote e o manifesto na release e atualiza o manifesto na branch `main`.
+Para publicar automaticamente, envie uma tag no formato `vMAJOR.MINOR.PATCH`, como `v0.2.0`. O workflow Release VeyVox executa os testes, publica o pacote e o manifesto na release e atualiza o manifesto na branch `main`.
+
+A versão 0.2.0 foi solicitada como reinício da numeração. Ela é anterior a 0.10.4 pela ordem SemVer. O VeyVox pode exigir a remoção da instalação anterior para instalar esta versão.
 
 Instale no VeyVox pelo [manifesto RAW](https://raw.githubusercontent.com/zraiden113-ux/Jace/main/manifest.json). O endereço permanece igual nas próximas versões.
 
 O processo manual também está disponível.
 
-1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-0.10.4.tar.gz.
+1. Defina o endereço HTTPS definitivo do arquivo jace-plugin-0.2.0.tar.gz.
 2. Rode python build.py web URL_HTTPS_DO_ARQUIVO com os WAVs já incorporados. O script testa o servidor e o cliente e verifica conteúdo, tamanho e hash do pacote.
 3. Hospede os dois arquivos gerados em dist. O endereço do tar.gz deve coincidir com o que foi passado ao script. O manifesto é específico para esse arquivo.
 4. O administrador da instância instala pela URL HTTPS do manifest.json em Configurações da instância > Jogos. Permissões solicitadas são presença no canal de voz e leitura de perfis. Não há XP externo.

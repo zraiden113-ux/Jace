@@ -1,10 +1,12 @@
 const $=id=>document.getElementById(id),embedded=parent!==window,post=data=>parent.postMessage(data,'*')
 const REQUEST_GAP=1100, LOBBY_INTERVAL=15000, MAX_PREDICTION=4.5
 const carPaints=[
- ['Vermelho','#ff623d'],['Laranja','#ff9b32'],['Dourado','#e7b840'],['Amarelo','#ebff54'],
+ ['Vermelho','#e51b23'],['Vermelho vivo','#ff2438'],['Bordô','#80162d'],['Coral','#ff623d'],
+ ['Laranja','#ff9b32'],['Dourado','#e7b840'],['Amarelo','#ebff54'],['Âmbar','#c97a18'],
  ['Verde','#25c76b'],['Verde-floresta','#12603e'],['Ciano','#40edff'],['Azul','#3675e8'],
- ['Roxo','#b095ff'],['Rosa','#ff4999'],['Branco','#fafafa'],['Prata','#a7b3c4'],
- ['Grafite','#424b58'],['Preto','#151820']
+ ['Roxo','#b095ff'],['Violeta','#7039c7'],['Rosa','#ff4999'],['Magenta','#c82084'],
+ ['Turquesa','#12b8aa'],['Azul-marinho','#203569'],['Lima','#80c833'],['Branco','#fafafa'],['Prata','#a7b3c4'],
+ ['Cobre','#ad6240'],['Grafite','#424b58'],['Preto','#151820']
 ]
 let state,room,uid,me,key=0,keyboardBits=0,touchBits=new Map(),seq=0,pending=new Map(),busy=false,next=0,muted=false,track=null,expiry
 let lastRequest=-Infinity,retryAt=0,failures=0,requestGap=REQUEST_GAP,stableResponses=0,invalidated=false,serverOffset=0,inputSerial=0,acked=0,inputHistory=[],predictions=new Map(),predictionWorld=null,lastHud=-Infinity
@@ -23,7 +25,7 @@ function loadAudioPrefs(value){
  }catch{}
 }
 if(!embedded)try{loadAudioPrefs(localStorage.getItem(audioPrefsKey))}catch{}
-const gameKeys=['KeyW','KeyA','KeyS','KeyD','Escape']
+const gameKeys=['KeyW','KeyA','KeyS','KeyD','KeyX','Escape']
 function raceClock(){return state?.start==null?0:(Date.now()+serverOffset-state.start)/1000}
 function recordInput(k){
  if(state?.phase!=='playing')return
@@ -192,7 +194,8 @@ function rebuildPrediction(r){
    :(p.inputs||[]).map(e=>({...e}))
   return [p.id,{car:{...p},events,index:i}]
  }))
- predictionWorld={track:r.track,clock:r.clock,limit:Infinity,players:[...predictions.values()].map(p=>p.car)}
+ predictionWorld={track:r.track,clock:r.clock,limit:Infinity,players:[...predictions.values()].map(p=>p.car),
+  boxReady:[...(r.boxReady||[])],hazards:(r.hazards||[]).map(h=>({...h})),itemSeq:r.itemSeq||0}
 }
 function advancePrediction(target){
  const sim=predictionWorld
@@ -204,7 +207,7 @@ function advancePrediction(target){
    while(events.length&&events[0].t<=end){const e=events.shift();car.key=e.k;car.keyUntil=e.t+4}
    if(end>=0)racePhysics.drive(sim,car,index,dt)
   }
-  if(end>=0)racePhysics.collide(sim)
+  if(end>=0){racePhysics.collide(sim);racePhysics.itemStep(sim,dt)}
  }
 }
 function updateGarageControls(r,host){
@@ -260,19 +263,19 @@ function accept(r){
 }
 $('paint').onchange=e=>{if(selected())paintChoice(selected().model,e.target.value)}
 function input(e){
- let bit={KeyW:1,KeyA:2,KeyS:4,KeyD:8}[e.code]
+ let bit={KeyW:1,KeyA:2,KeyS:4,KeyD:8,KeyX:16}[e.code]
  if(!bit||state?.phase!=='playing')return
  e.preventDefault()
  keyboardBits=e.type==='keydown'?keyboardBits|bit:keyboardBits&~bit;updateInput()
 }
 onkeyup=onkeydown=input;onblur=clearInput
-for(const [id,bit] of [['touchLeft',2],['touchRight',8],['touchBrake',4],['touchGas',1]]){
+for(const [id,bit] of [['touchLeft',2],['touchRight',8],['touchBrake',4],['touchGas',1],['itemUse',16]]){
  const b=$(id)
  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture?.(e.pointerId);touchBits.set(e.pointerId,bit);updateInput()}
  const release=e=>{touchBits.delete(e.pointerId);updateInput()}
  b.onpointerup=release;b.onpointercancel=release;b.onlostpointercapture=release
 }
-addEventListener('pointerdown',()=>{if(!embedded&&track>=0&&localAudio.paused)localAudio.play().catch(()=>{})},{passive:true})
+addEventListener('pointerdown',()=>{if(!embedded&&track&&localAudio.paused)localAudio.play().catch(()=>{})},{passive:true})
 async function local(){
  audioReady=true;audio()
  $('home').hidden=false
@@ -327,7 +330,7 @@ function frame(ms){
  }
  if(ms-lastSoundUpdate>=50){raceSound.update(clock>=0?self:null,cars,key);lastSoundUpdate=ms}
  self.clock=clock
- render(k,self,cars,t)
+ render(k,self,cars,t,predictionWorld)
  // Adjust pixel density slowly to keep the race responsive on slower devices.
  renderCost=renderCost*.96+(performance.now()-frameStart)*.04
  if(++qualityFrames>=120){
@@ -337,6 +340,9 @@ function frame(ms){
  }
  if(ms-lastHud<100)return
  lastHud=ms
+ updateMap(k,cars)
+ const itemLabels={boost:'⚡ Impulso',missile:'➤ Míssil',mine:'◉ Mina'}
+ $('itemUse').textContent='X · '+(itemLabels[self.item]||'Sem item')
  const ranking=[...cars].sort((a,b)=>(a.time||Infinity)-(b.time||Infinity)||b.d-a.d)
  $('pos').innerHTML='<b>'+(ranking.findIndex(p=>p.id===uid)+1)+'º</b> / '+cars.length
  $('lap').innerHTML='VOLTA　'+Math.min(3,1+Math.floor(Math.max(0,self.d)/lengths[k]))+' / 3<br>'+Math.max(0,clock).toFixed(2)+' s'

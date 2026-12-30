@@ -241,6 +241,30 @@ function makeCar(s,idx){
  if(s.trim==='offroad'){
   for(let d of [-1,1]){cube(d*w*.65,.47,L+.065,.18,.075,.05,metal);cube(d*w*.63,.50,-L-.06,.14,.045,.04,metal)}
  }
+ // Recessed bonnet vents, cooling slats and individually bolted lower sills.
+ for(const d of [-1,1]){
+  const x=d*w*(s.trim==='sport'?.44:.52)
+  const z0=-L*.87,z1=-L*.66,y0=lerp(hood,belt,.13)+.035,y1=lerp(hood,belt,.46)+.035
+  face([[x-d*w*.105,y0,z0],[x+d*w*.105,y0,z0],[x+d*w*.075,y1,z1],[x-d*w*.075,y1,z1]],carbon,[0,1,0])
+  for(let j=1;j<5;j++){
+   const u=j/5,xx=w*lerp(.092,.065,u),y=lerp(y0,y1,u)+.008,z=lerp(z0,z1,u)
+   line3([x-xx,y,z],[x+xx,y,z],.009,metal)
+  }
+  for(let j=0;j<5;j++){
+   const z=lerp(-L*.47,L*.48,j/4)
+   line3([d*w*.966,.36,z],[d*w*.981,.36,z],.023,chrome,6)
+  }
+  // Diffuser strakes beneath the rear bumper.
+  for(let j=0;j<3;j++){
+   const x=d*w*(.16+j*.18)
+   face([[x,.27,L*.79],[x,.24,L*1.025],[x,.44,L*1.025],[x,.43,L*.80]],carbon,[d,0,0])
+   line3([x,.26,L*.88],[x,.25,L*1.02],.012,metal)
+  }
+ }
+ if(!['sport','wedge'].includes(s.trim)){
+  cube(0,roof+.035,roofR*L,.065,.035,.095,black)
+  line3([0,roof+.05,roofR*L],[0,roof+.21,roofR*L+.10],.015,carbon)
+ }
  // Four hover propulsion nacelles are articulated and visibly different by
  // chassis: varied radii, unit lengths, shielding and intake segments.
  const [r,jetL]=s.jet

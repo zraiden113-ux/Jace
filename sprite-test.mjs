@@ -28,6 +28,8 @@ const hashes=new Set()
 for(const set of views){assert.equal(set.length,3);for(const {base,mask} of set){assert.equal(base.length,512*320*4);assert.ok(base.some(x=>x===255));assert.ok(mask.some(x=>x>0));assert.ok(base.some((x,i)=>i%4===3&&x===0));hashes.add(createHash('sha256').update(base).digest('hex'))}}
 assert.equal(hashes.size,39)
 const red=vm.runInContext("paintedCar(2,'#ff623d',0).pixels",env),blue=vm.runInContext("paintedCar(2,'#40edff',0).pixels",env);assert.notDeepEqual(red,blue)
+const pureRed=vm.runInContext("paintedCar(2,'#e51b23',0).pixels",env),black=vm.runInContext("paintedCar(2,'#151820',0).pixels",env)
+assert.notDeepEqual(pureRed,black)
 for(let i=3;i<red.length;i+=4)assert.equal(red[i],blue[i])
 assert.equal(vm.runInContext("paintedCar(2,'#40edff',0)===paintedCar(2,'#40edff',0)",env),true)
 console.log('OK: 13 original models / 39 distinct complete rendered PNG views; all ready before menu, paint recolor preserves silhouette and caches result.')

@@ -24,6 +24,15 @@
 #audioPanel label{display:flex;justify-content:space-between;align-items:center}
 #audioPanel output{color:var(--ice);font-variant-numeric:tabular-nums}
 #audioPanel input{width:100%;margin:0 0 5px;accent-color:var(--ice)}
-#colors{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+#colors{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
 #colors button{min-width:0;min-height:1.8em;padding:0;border:1px solid #ffffff65}
 #colors button.chosen{outline:2px solid var(--ice);outline-offset:1px}
+#miniMap{position:fixed;right:3%;top:24%;width:clamp(130px,18vw,245px);margin:0;padding:8px 10px;background:#080d20bf;border:1px solid #6eefff55;border-radius:9px;pointer-events:none}
+#miniMap small{font-size:.62em;letter-spacing:.15em}
+#miniMap svg{display:block;width:100%;height:auto;overflow:visible}
+#itemUse{position:fixed;bottom:12%;left:3%;z-index:4;min-width:125px;background:#0b1633e8;border:1px solid var(--ice);color:white;text-align:center;touch-action:none;user-select:none}
+#itemUse:active{background:#186377}
+@media(max-width:700px),(max-height:550px){
+ #miniMap{width:clamp(100px,17vw,160px);top:27%;padding:4px 6px}
+ #itemUse{bottom:24%;min-width:90px;padding:6px}
+}

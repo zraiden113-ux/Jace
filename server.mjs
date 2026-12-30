@@ -1,6 +1,6 @@
 // Jace | Veyvox API 1. No imports or background timers.
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
-const colors=['#ff623d','#40edff','#b095ff','#ebff54','#ff4999','#fafafa']
+const colors=['#e51b23','#40edff','#b095ff','#ebff54','#ff4999','#fafafa']
 const len=[3264,3648,4032]
 const LIMIT=11.5, MODEL_COUNT=13
 const INPUT_DELAY=1.6, INPUT_TTL=4
@@ -72,6 +72,58 @@ for(let i=0;i<r.players.length;i++)for(let j=i+1;j<r.players.length;j++){
  }
 }
 }
+// Twelve pickups per lap. Their positions are fixed for every participant.
+function boxPosition(k,id){
+ const lap=Math.floor(id/12),slot=id%12
+ return {d:lap*len[k]+(slot+.5)*len[k]/12,x:[-8,0,8,0,-8,8][slot%6]}
+}
+function itemStep(r,dt){
+ if(!r.boxReady)return
+ for(let i=0;i<r.players.length;i++){
+  const p=r.players[i]
+  if(p.time)continue
+  const pressed=r.clock<=p.keyUntil&&!!(p.key&16)
+  if(p.item&&((pressed&&!p.itemHeld)||(p.bot&&r.clock>=p.itemReady))){
+   const item=p.item;p.item=null
+   if(item==='boost'){p.turbo=Math.max(p.turbo,2);p.v=Math.max(p.v,115)}
+   else{
+    let target=null
+    if(item==='missile'){
+     let gap=Infinity
+     for(const q of r.players)if(q!==p&&!q.time&&q.d<p.d&&p.d-q.d<gap){target=q.id;gap=p.d-q.d}
+    }
+    r.hazards.push({id:++r.itemSeq,kind:item,owner:p.id,target,d:p.d-4,x:p.x,until:r.clock+(item==='mine'?9:3)})
+    if(r.hazards.length>24)r.hazards.shift()
+   }
+  }
+  p.itemHeld=pressed
+  if(p.item||p.d<0)continue
+  const lap=Math.floor(p.d/len[r.track]),slot=Math.floor((p.d-lap*len[r.track])/len[r.track]*12),id=lap*12+slot
+  if(id<0||id>=36||r.boxReady[id]>r.clock)continue
+  const box=boxPosition(r.track,id)
+  if(Math.abs(p.d-box.d)<3.4&&Math.abs(p.x-box.x)<2.5){
+   p.item=['boost','missile','mine'][(id*7+(++r.itemSeq)*11+i*5)%3]
+   p.itemReady=r.clock+1.2;r.boxReady[id]=r.clock+7
+  }
+ }
+ for(let i=r.hazards.length-1;i>=0;i--){
+  const h=r.hazards[i]
+  if(r.clock>=h.until){r.hazards.splice(i,1);continue}
+  const old=h.d
+  if(h.kind==='missile'){
+   const target=r.players.find(p=>p.id===h.target&&!p.time)
+   if(target)h.x+=clamp(target.x-h.x,-12*dt,12*dt)
+   h.d-=110*dt
+  }
+  for(const p of r.players){
+   if(p.id===h.owner||p.time||Math.abs(p.x-h.x)>2.5)continue
+   if(p.d>=Math.min(old,h.d)-2.7&&p.d<=Math.max(old,h.d)+2.7){
+    p.v*=.62;p.turbo=0;impact(r,p,.9)
+    r.hazards.splice(i,1);break
+   }
+  }
+ }
+}
 function advance(r,now){
  if(r.phase!=='playing')return
  const target=(now-r.start)/1000-INPUT_DELAY
@@ -86,6 +138,7 @@ function advance(r,now){
   if(r.clock<0)continue
   r.players.forEach((p,i)=>drive(r,p,i,dt))
   collide(r)
+  itemStep(r,dt)
   if(r.clock>=r.limit||r.players.every(p=>p.time))r.phase='finished'
  }
 }
@@ -99,7 +152,7 @@ export function createGamePlugin(host){
  }
  function snap(r,u,error=''){
   return {roomId:r.id,you:u,phase:r.phase,host:r.owner,track:r.track,clock:r.clock,limit:r.limit,
-   start:r.start??null,serverTime:Date.now(),error,
+   start:r.start??null,serverTime:Date.now(),error,boxReady:r.boxReady||[],hazards:r.hazards||[],itemSeq:r.itemSeq||0,
    players:r.players.map(({seen,inputSeq,inputs,...p})=>({...p,inputs:inputs||[]}))}
  }
  function remove(r,p){
@@ -139,14 +192,14 @@ export function createGamePlugin(host){
     for(const event of b.events.slice(0,64)){
      if(!event||!Number.isSafeInteger(event.n)||event.n<=(p.inputSeq||0)||
         !Number.isSafeInteger(event.t)||event.t< -3500||event.t>latest*1000+250||
-        !Number.isInteger(event.k)||event.k<0||event.k>15)continue
+        !Number.isInteger(event.k)||event.k<0||event.k>31)continue
      p.inputSeq=event.n
      p.inputs.push({t:Math.max(r.clock,Math.min(latest,event.t/1000)),k:event.k})
     }
     p.inputs.sort((a,b)=>a.t-b.t)
    }else if(Number.isInteger(b.key)){
     // Local simulations using the original command format.
-    p.key=b.key&15;p.keyUntil=r.clock+INPUT_TTL
+    p.key=b.key&31;p.keyUntil=r.clock+INPUT_TTL
    }
   }
   if(r.phase==='lobby'){
@@ -165,7 +218,8 @@ export function createGamePlugin(host){
     if(b.type==='start'){
      if(r.players.length<2||r.players.some(x=>x.id!==u&&!x.ready))return snap(r,u,'Faltam pilotos ou confirmações')
      r.phase='playing';r.start=now+3500;r.clock=-3.5-INPUT_DELAY;r.limit=240
-     r.players.forEach((x,i)=>Object.assign(x,{x:i%2?4:-4,d:-Math.floor(i/2)*6,v:0,dx:0,key:0,keyUntil:-1e9,inputSeq:0,inputs:[],tile:-1,time:0,turbo:0,hit:-9,impact:0,force:0}))
+     r.boxReady=Array(36).fill(0);r.hazards=[];r.itemSeq=0
+     r.players.forEach((x,i)=>Object.assign(x,{x:i%2?4:-4,d:-Math.floor(i/2)*6,v:0,dx:0,key:0,keyUntil:-1e9,inputSeq:0,inputs:[],tile:-1,time:0,turbo:0,hit:-9,impact:0,force:0,item:null,itemHeld:false,itemReady:0}))
      notify(r)
     }
     if(['fill','clear'].includes(b.type))notify(r)

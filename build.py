@@ -4,7 +4,7 @@ import wave, json, tarfile, hashlib, sys, shutil, subprocess, os, re
 from urllib.parse import urlsplit
 base=Path(__file__).resolve().parent
 web=base/'web'
-version=os.environ.get('JACE_VERSION', '0.10.4')
+version=os.environ.get('JACE_VERSION', '0.2.0')
 if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
     raise SystemExit('Versão inválida. Use MAJOR.MINOR.PATCH.')
 sources=['2657f91f7397','b3e92c887422','c03115bb0948']
@@ -31,6 +31,7 @@ def pack(url):
     subprocess.run(['node','bridge-test.mjs'],cwd=base,check=True)
     subprocess.run(['node','traffic-test.mjs'],cwd=base,check=True)
     subprocess.run(['node','audio-test.mjs'],cwd=base,check=True)
+    subprocess.run(['node','items-test.mjs'],cwd=base,check=True)
     subprocess.run(['node','music-test.mjs'],cwd=base,check=True)
     dist=base/'dist'
     dist.mkdir(exist_ok=True)
@@ -47,7 +48,7 @@ def pack(url):
         assert sum(x.size for x in tar)<100*1024**2
         for name in files:assert tar.extractfile(name).read()==(base/name).read_bytes()
     spec=dict(schemaVersion=1,apiVersion=1,id='jace',name='JACE',version=version,
-        permissions=['voice.presence','profiles.read'],author='Jace',license='UNLICENSED',homepage='https://github.com/zraiden113-ux/Jace',description='Corridas antigravidade para um a seis pilotos. Três pistas, 13 carros e bots.',
+        permissions=['voice.presence','profiles.read'],author='Jace',license='UNLICENSED',homepage='https://github.com/zraiden113-ux/Jace',description='Corridas antigravidade para um a seis pilotos. Três pistas, 13 carros, caixas de itens e bots.',
         minPlayers=1,maxPlayers=6,capabilities=dict(ranking=False,bots=True),
         bundle=dict(url=url,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),sizeBytes=target.stat().st_size),
         entry=dict(server='server.mjs',client='web/index.html',icon='web/icon.png',cover='web/cover.png'))

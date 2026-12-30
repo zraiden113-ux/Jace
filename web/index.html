@@ -15,8 +15,10 @@
 <div id="viewSwitch"><button id="viewFront" class="on">Frente</button><button id="viewRear">Traseira</button></div>
 <aside id="left"><small>01　 /　 GARAGEM</small><section id="models"></section><small>PINTURA</small><section id="colors"></section><input id="paint" type="color" aria-label="Cor personalizada"></aside>
 <aside id="right"><small id="count"></small><section id="pilots"></section><button id="bots">+ Completar com bots</button><p id="hint"></p><button class="go" id="start"></button></aside>
-<footer><section id="tracks"></section><p>W　Acelerar　　 A / D　Virar　　 S　Frear　　 ◆　Passe sobre as setas para ganhar impulso</p></footer></div>
-<div id="hud" hidden><div id="pos"></div><div id="lap"></div><strong id="counter"></strong><div id="speed"></div><div id="progress"></div></div>
+<footer><section id="tracks"></section><p>W　Acelerar　　 A / D　Virar　　 S　Frear　　 X　Usar item　　 ◆　Impulso</p></footer></div>
+<div id="hud" hidden><div id="pos"></div><div id="lap"></div><strong id="counter"></strong><div id="speed"></div><div id="progress"></div>
+<section id="miniMap" aria-label="Minimapa da pista"><small>MAPA</small><svg viewBox="0 0 220 156" role="img" aria-label="Posições dos pilotos"><path id="mapRoad" fill="none" stroke="#243955" stroke-width="13" stroke-linejoin="round"/><path id="mapLine" fill="none" stroke="#68e9ef" stroke-width="2" stroke-linejoin="round"/><g id="mapRacers"></g></svg></section>
+<button id="itemUse" aria-label="Usar item com X">X · Sem item</button></div>
 <div id="touchControls" hidden><div><button id="touchLeft" aria-label="Virar à esquerda">◀</button><button id="touchRight" aria-label="Virar à direita">▶</button></div><div><button id="touchBrake">Frear</button><button id="touchGas">Acelerar</button></div></div>
 <main hidden id="results"><small>CLASSIFICAÇÃO FINAL</small><h1 id="winner"></h1><section id="ranking"></section><button id="again" class="go">Voltar à garagem</button></main>
 <div id="alert"></div><script src="art.js"></script><script src="cars-data.js"></script><script src="cars.js"></script><script src="track.js"></script><script src="sound.js"></script><script src="physics.js"></script><script src="client.js"></script></html>
