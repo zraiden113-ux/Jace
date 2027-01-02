@@ -3,30 +3,34 @@
   "apiVersion": 1,
   "id": "jace",
   "name": "JACE",
-  "version": "0.20.1",
-  "permissions": [
-    "voice.presence",
-    "profiles.read"
-  ],
+  "version": "1.0.0",
+  "description": "Corrida antigravidade com carros de foguete. Sete pistas, vinte carros, garagem completa, itens e bots, para até 8 pessoas na chamada.",
   "author": "Jace",
   "license": "UNLICENSED",
   "homepage": "https://github.com/zraiden113-ux/Jace",
-  "description": "Corridas antigravidade para um a seis pilotos. Três pistas, 13 carros, caixas de itens e bots.",
   "minPlayers": 1,
-  "maxPlayers": 6,
+  "maxPlayers": 8,
+  "permissions": [
+    "voice.presence",
+    "profiles.read",
+    "realtime.data"
+  ],
+  "optionalPermissions": [
+    "realtime.direct"
+  ],
   "capabilities": {
     "ranking": false,
     "bots": true
   },
   "bundle": {
-    "url": "https://github.com/zraiden113-ux/Jace/releases/download/v0.20.1/jace-plugin-0.20.1.tar.gz",
-    "sha256": "b6610a014f66c8aa69284c7835f7b63813b754b0378dd9bed978afdc03c3a08b",
-    "sizeBytes": 31546820
+    "url": "https://github.com/zraiden113-ux/Jace/releases/download/v1.0.0/jace-plugin-1.0.0.tar.gz",
+    "sha256": "b9ae57d2e5df4b0c1045dfd7025313778e2f7290ca84f5118e4ab1509e23167b",
+    "sizeBytes": 9248905
   },
   "entry": {
     "server": "server.mjs",
     "client": "web/index.html",
     "icon": "web/icon.png",
-    "cover": "web/cover.png"
+    "cover": "web/cover.jpg"
   }
 }
