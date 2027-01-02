@@ -1,12 +1,17 @@
 name: Release VeyVox
 
+# Uma etiqueta v1.2.3 igual à versão do package.json publica o pacote na release e
+# atualiza o manifest.json da main, que é o endereço que os servidores já instalados leem.
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -15,39 +20,38 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Testar e empacotar
-        run: |
-          export JACE_VERSION="${GITHUB_REF_NAME#v}"
-          python build.py web "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/jace-plugin-${JACE_VERSION}.tar.gz"
-      - name: Publicar release
+          node-version: 24
+          cache: npm
+      - name: Conferir a versão
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run pack
+      - name: Publicar a release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release download "$GITHUB_REF_NAME" --pattern manifest.json --dir dist --clobber
+            # Rodou de novo: vale o manifesto do pacote que já está no ar.
+            gh release download "$GITHUB_REF_NAME" --pattern manifest.json --dir release --clobber
           else
-            gh release create "$GITHUB_REF_NAME" \
-              "dist/jace-plugin-${version}.tar.gz" dist/manifest.json \
+            gh release create "$GITHUB_REF_NAME" "release/jace-plugin-${version}.tar.gz" release/manifest.json \
               --verify-tag --title "JACE ${version}" \
-              --notes "Release ${version} para VeyVox. Instale pelo manifesto RAW em https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/manifest.json"
+              --notes "JACE ${version}. Para instalar no VeyVox: https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/manifest.json"
           fi
-      - name: Abrir branch do manifesto
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           ref: main
-          path: manifest-repo
-      - name: Atualizar manifesto RAW
+          path: main
+      - name: Atualizar o manifesto da main
         run: |
-          cp dist/manifest.json manifest-repo/manifest.json
-          git -C manifest-repo add -- manifest.json
-          if ! git -C manifest-repo diff --cached --quiet; then
-            git -C manifest-repo -c user.name='github-actions[bot]' \
-              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m "Update VeyVox manifest for ${GITHUB_REF_NAME}"
-            git -C manifest-repo push origin HEAD:main
+          cp release/manifest.json main/manifest.json
+          cd main
+          git add manifest.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Manifesto do VeyVox ${GITHUB_REF_NAME}"
+            git push origin HEAD:main
           fi
