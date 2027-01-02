@@ -9,6 +9,8 @@ export interface BodyInfo {
   shape: Shape;
   /** Altura do topo da carroceria no centro, e da lateral da cabine. */
   top(f: number): number;
+  /** Altura da lataria pronta (chapa, vidro e luzes) num ponto visto de cima. Toda peça solta se apoia nela. */
+  height(x: number, f: number): number;
   beltX(f: number): number;
   beltY(f: number): number;
   railX(f: number): number;
@@ -240,11 +242,11 @@ export function buildBody(s: Shape, detail: number): { parts: Map<Mat, BufferGeo
     /** Uma lanterna: caixa escura, filete aceso e lente por cima. */
     const lamp = (area: (x: number, y: number) => number, lit: (x: number, y: number) => number, reach = front ? 0.5 : 0.3, color: Mat = front ? 'white' : 'red') => {
       const cut = face(reach), field: Field = (x, y, f, v, c) => Math.max(area(x, y), cut(x, y, f, v, c));
-      const r = skin.carve(field);
+      const r = skin.refine((x, y, f, v, c) => Math.max(Math.abs(area(x, y)), cut(x, y, f, v, c)), 0.03 / detail).carve(field);
       skin = r.outside;
       put('dark', Soup.wall(r.edges, along(0.03)));
       const cover = new Soup().push(r.inside);
-      const on = r.inside.sink(0.03).carve((x, y) => lit(x, y));
+      const on = r.inside.refine((x, y) => Math.abs(lit(x, y)), 0.013 / detail).sink(0.03).carve((x, y) => lit(x, y));
       put('lamp', on.outside);
       put(color, on.inside.sink(-0.008));
       put(color, Soup.wall(on.edges, along(-0.008)));
@@ -257,8 +259,9 @@ export function buildBody(s: Shape, detail: number): { parts: Map<Mat, BufferGeo
     const slab = (cx: number, cy: number, hx: number, hy: number, tilt: number, r: number) => (x: number, y: number) => box(x - cx, y - cy - (x - cx) * tilt, hx, hy, r);
     const poly = (r: number, ...p: [number, number][]) => polygon(p.map(([a, b]) => [X(a), Y(b)]), r);
     const recess = (area: (x: number, y: number) => number, depth = 0.035, mat: Mat = 'mesh', reach = 0.45) => {
-      const cut = face(reach);
-      put(mat, take((x, y, f, v, c) => Math.max(area(x, y), cut(x, y, f, v, c)), depth).part);
+      const cut = face(reach), field: Field = (x, y, f, v, c) => Math.max(area(x, y), cut(x, y, f, v, c));
+      skin.refine((x, y, f, v, c) => Math.max(Math.abs(area(x, y)), cut(x, y, f, v, c)), 0.04 / detail);
+      put(mat, take(field, depth).part);
     };
     if (front) {
       const g = s.grille;
@@ -356,7 +359,34 @@ export function buildBody(s: Shape, detail: number): { parts: Map<Mat, BufferGeo
   for (const [m, soup] of out) if (soup.triangles) parts.set(m, soup.geometry());
   return {
     parts,
-    info: { shape: s, top: yF, beltX: xG, beltY: yG, railX: xE, railY: yE, sillX: (f) => Math.max(xB(f), xC(f) * s.sillIn), sillY: yB, cabin, pods: seats.map((q, i) => ({ ...q, x: xC(centers[i]) + q.r * 0.34, y: podY })), outline, tailF, noseF, bulbs, plate },
+    info: { shape: s, top: yF, height: heightMap(parts.values(), L + 0.3, W + 0.3), beltX: xG, beltY: yG, railX: xE, railY: yE, sillX: (f) => Math.max(xB(f), xC(f) * s.sillIn), sillY: yB, cabin, pods: seats.map((q, i) => ({ ...q, x: xC(centers[i]) + q.r * 0.34, y: podY })), outline, tailF, noseF, bulbs, plate },
+  };
+}
+
+/** O ponto mais alto da malha em cada quadradinho de 2 cm. */
+function heightMap(list: Iterable<BufferGeometry>, long: number, wide: number): (x: number, f: number) => number {
+  const D = 0.02, nx = Math.ceil(wide / D) + 1, nf = Math.ceil((2 * long) / D) + 1, map = new Float32Array(nx * nf).fill(-1);
+  for (const g of list) {
+    const p = g.attributes.position, idx = g.index!;
+    for (let t = 0; t < idx.count; t += 3) {
+      const [a, b, c] = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)], ax = p.getX(a), bx = p.getX(b), cx = p.getX(c);
+      if (ax < -D || bx < -D || cx < -D) continue;
+      const af = long - p.getZ(a), bf = long - p.getZ(b), cf = long - p.getZ(c), area = (bx - ax) * (cf - af) - (cx - ax) * (bf - af);
+      if (Math.abs(area) < 1e-9) continue;
+      for (let i = Math.max(0, Math.ceil(Math.min(ax, bx, cx) / D)); i <= Math.min(nx - 1, Math.max(ax, bx, cx) / D); i++)
+        for (let j = Math.max(0, Math.ceil(Math.min(af, bf, cf) / D)); j <= Math.min(nf - 1, Math.max(af, bf, cf) / D); j++) {
+          const x = i * D, q = j * D, v = ((x - ax) * (cf - af) - (cx - ax) * (q - af)) / area, w = ((bx - ax) * (q - af) - (x - ax) * (bf - af)) / area;
+          if (v < -1e-4 || w < -1e-4 || v + w > 1.0001) continue;
+          const y = p.getY(a) + (p.getY(b) - p.getY(a)) * v + (p.getY(c) - p.getY(a)) * w, o = i * nf + j;
+          if (y > map[o]) map[o] = y;
+        }
+    }
+  }
+  return (x, f) => {
+    const u = Math.min(nx - 1.001, Math.abs(x) / D), v = Math.max(0, Math.min(nf - 1.001, (long + f) / D)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+    let sum = 0, all = 0;
+    for (const [q, w, k] of [[i, j, (1 - a) * (1 - b)], [i + 1, j, a * (1 - b)], [i, j + 1, (1 - a) * b], [i + 1, j + 1, a * b]]) { const y = map[q * nf + w]; if (y > 0) { sum += y * (k + 1e-6); all += k + 1e-6; } }
+    return all ? sum / all : 0;
   };
 }
 

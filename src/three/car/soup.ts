@@ -48,6 +48,39 @@ export class Soup {
     return { inside, outside, edges };
   }
 
+  /**
+   * Divide os triângulos perto das linhas do desenho até nenhuma aresta passar de `size`, para curvas pequenas saírem
+   * redondas. `line` é a distância até a linha mais próxima; longe delas a malha fica como está.
+   * Cada aresta decide sozinha se divide, então os vizinhos concordam e não sobra fresta.
+   */
+  refine(line: Field, size: number): this {
+    const out: number[] = [], split = (p: number[], q: number[]): number[] | null => {
+      const l = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+      if (l <= size) return null;
+      const m = mix([...p, ...q], 0, S, 0.5);
+      return line(m[0], m[1], m[2], m[6], m[7]) < l / 2 ? m : null;
+    };
+    const walk = (a: number[], b: number[], c: number[]): void => {
+      const ab = split(a, b), bc = split(b, c), ca = split(c, a), n = +!!ab + +!!bc + +!!ca;
+      if (!n) { out.push(...a, ...b, ...c); return; }
+      if (ab && bc && ca) { walk(a, ab, ca); walk(ab, b, bc); walk(ca, bc, c); walk(ab, bc, ca); return; }
+      // Gira para a primeira aresta dividida ser a→b.
+      if (!ab) { walk(b, c, a); return; }
+      if (n === 1) { walk(a, ab, c); walk(ab, b, c); return; }
+      if (bc) { walk(ab, b, bc); walk(a, ab, bc); walk(a, bc, c); return; }
+      walk(a, ab, ca!); walk(ab, b, c); walk(ab, c, ca!);
+    };
+    const d = this.data;
+    for (let t = 0; t < d.length; t += S * 3) {
+      // Triângulo pequeno ou longe das linhas passa direto.
+      const b = t + S, c = b + S, e = Math.max(Math.hypot(d[t] - d[b], d[t + 1] - d[b + 1], d[t + 2] - d[b + 2]), Math.hypot(d[b] - d[c], d[b + 1] - d[c + 1], d[b + 2] - d[c + 2]), Math.hypot(d[c] - d[t], d[c + 1] - d[t + 1], d[c + 2] - d[t + 2]));
+      if (e <= size || line(d[t], d[t + 1], d[t + 2], d[t + 6], d[t + 7]) > e * 2) { for (let i = 0; i < S * 3; i++) out.push(d[t + i]); continue; }
+      walk(d.slice(t, b), d.slice(b, c), d.slice(c, c + S));
+    }
+    this.data = out;
+    return this;
+  }
+
   /** Afunda (ou levanta, com valor negativo) ao longo da normal. */
   sink(depth: number): this {
     const d = this.data;

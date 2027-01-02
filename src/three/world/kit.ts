@@ -163,6 +163,33 @@ export function sweep(track: Track, from: number, to: number, step: number, prof
   return g;
 }
 
+/** Silhueta de uma peça em pé: o maior raio em cada fatia de altura. */
+export class Outline {
+  private readonly lo: number;
+  private readonly size: number;
+  private readonly r = new Float32Array(32);
+  readonly widest: number;
+  constructor(g: BufferGeometry) {
+    g.computeBoundingBox();
+    const p = g.attributes.position, idx = g.index, n = idx ? idx.count : p.count, b = g.boundingBox!;
+    this.lo = b.min.y; this.size = Math.max(1e-3, b.max.y - b.min.y) / 32;
+    for (let i = 0; i < n; i += 3) {
+      let lo = Infinity, hi = -Infinity, far = 0;
+      for (let k = 0; k < 3; k++) { const v = idx ? idx.getX(i + k) : i + k, y = p.getY(v); lo = Math.min(lo, y); hi = Math.max(hi, y); far = Math.max(far, Math.hypot(p.getX(v), p.getZ(v))); }
+      for (let c = this.slot(lo); c <= this.slot(hi); c++) this.r[c] = Math.max(this.r[c], far);
+    }
+    this.widest = Math.max(...this.r);
+  }
+  private slot(y: number): number { return Math.max(0, Math.min(31, Math.floor((y - this.lo) / this.size))); }
+  /** Maior raio entre duas alturas; negativo se a peça não chega lá. */
+  within(a: number, b: number): number {
+    if (b < this.lo || a > this.lo + this.size * 32) return -1e6;
+    let out = 0;
+    for (let c = this.slot(a); c <= this.slot(b); c++) out = Math.max(out, this.r[c]);
+    return out;
+  }
+}
+
 /** Onde a pista passa, para o terreno e o cenário não ficarem no caminho. */
 export class Corridor {
   private readonly pts: Float32Array;
@@ -190,7 +217,69 @@ export class Corridor {
     }
     return { d: Math.sqrt(best), y: p[at + 1], s: (at / 3) * 3 * this.track.step };
   }
+
+  private cells: Map<number, number[]> | null = null;
+  private static key(x: number, z: number): number { return Math.floor(x / CELL) * 4096 + Math.floor(z / CELL); }
+  /** Amostras da pista perto de um ponto, em qualquer altura. */
+  private around(x: number, z: number): number[] | undefined {
+    if (!this.cells) {
+      const { track } = this;
+      this.cells = new Map();
+      for (let i = 0; i < track.count; i++) {
+        const R = track.half[i] + 3, px = track.p[i * 3], pz = track.p[i * 3 + 2], seen = new Set<number>();
+        for (let a = Math.floor((px - R) / CELL); a <= Math.floor((px + R) / CELL); a++) for (let b = Math.floor((pz - R) / CELL); b <= Math.floor((pz + R) / CELL); b++) seen.add(a * 4096 + b);
+        for (const k of seen) (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(i);
+      }
+    }
+    return this.cells.get(Corridor.key(x, z));
+  }
+
+  /** O ponto está no espaço por onde os carros e a câmera passam? Vale para todas as passagens da pista ali. */
+  inside(x: number, y: number, z: number, pad = 0, low = 0.2, high = 7): boolean {
+    const near = this.around(x, z), { p, t, r, u, half, step } = this.track;
+    if (!near) return false;
+    for (const i of near) {
+      const o = i * 3, dx = x - p[o], dy = y - p[o + 1], dz = z - p[o + 2];
+      if (Math.abs(dx * t[o] + dy * t[o + 1] + dz * t[o + 2]) > step * 0.65) continue;
+      const h = dx * u[o] + dy * u[o + 1] + dz * u[o + 2];
+      if (h < low || h > high) continue;
+      if (Math.abs(dx * r[o] + dy * r[o + 1] + dz * r[o + 2]) < half[i] + pad) return true;
+    }
+    return false;
+  }
+
+  /** Cabe aqui? Compara a silhueta da peça, fatia por fatia de altura, com a beirada da pista. */
+  fits(list: Outline[], x: number, y: number, z: number, scale: number, margin = 1.2): boolean {
+    const { p, r, half, count } = this.track;
+    for (const e of list) {
+      const reach = e.widest * scale + margin;
+      for (let i = 0; i < count; i += 2) {
+        const o = i * 3, dx = x - p[o], dz = z - p[o + 2], w = half[i] + 1;
+        if (Math.abs(dx) > reach + w || Math.abs(dz) > reach + w) continue;
+        const lat = Math.max(-w, Math.min(w, (dx * r[o] + dz * r[o + 2]) / Math.max(0.2, r[o] ** 2 + r[o + 2] ** 2)));
+        const d = Math.hypot(dx - r[o] * lat, dz - r[o + 2] * lat), road = p[o + 1] + r[o + 1] * lat;
+        if (d < e.within((road - 1.6 - y) / scale, (road + 9 - y) / scale) * scale + margin) return false;
+      }
+    }
+    return true;
+  }
+
+  /** Procura um pedaço da peça dentro da pista, triângulo por triângulo. Devolve o primeiro ponto achado. */
+  hit(g: BufferGeometry, m: Matrix4, pad = 0, low = 0.2, high = 7): Vector3 | null {
+    const pos = g.attributes.position, idx = g.index, n = idx ? idx.count : pos.count, a = new Vector3(), b = new Vector3(), c = new Vector3();
+    for (let i = 0; i < n; i += 3) {
+      const [q, w, e] = idx ? [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)] : [i, i + 1, i + 2];
+      a.fromBufferAttribute(pos, q).applyMatrix4(m); b.fromBufferAttribute(pos, w).applyMatrix4(m); c.fromBufferAttribute(pos, e).applyMatrix4(m);
+      const cuts = Math.max(1, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / 1.2));
+      for (let u = 0; u <= cuts; u++) for (let v = 0; v <= cuts - u; v++) {
+        const k = u / cuts, l = v / cuts, x = a.x + (b.x - a.x) * k + (c.x - a.x) * l, y = a.y + (b.y - a.y) * k + (c.y - a.y) * l, z = a.z + (b.z - a.z) * k + (c.z - a.z) * l;
+        if (this.inside(x, y, z, pad, low, high)) return new Vector3(x, y, z);
+      }
+    }
+    return null;
+  }
 }
+const CELL = 16;
 
 export interface FluidLook { deep: Color; shallow: Color; sky: Color; fog: Color; fogDensity: number; sun: Vector3; sunColor: Color; lava: boolean; calm: number }
 /** Água ou lava, num plano só. */

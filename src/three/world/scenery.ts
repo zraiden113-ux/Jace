@@ -1,13 +1,13 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
-  MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry,
+  AdditiveBlending, BoxGeometry, BufferAttribute, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
+  MeshStandardMaterial, PlaneGeometry, ShaderMaterial, Quaternion, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry, type Object3D,
 } from 'three';
 import { rng } from '../../sim/math';
-import type { Track } from '../../sim/track';
+import { newFrame, type Track } from '../../sim/track';
 import type { Circuit } from '../../sim/tracks';
-import { boulder, canopy, Corridor, fluid, foliage, join, onTrack, rock, scatter, solid, stone, sweep, tint, type Spot } from './kit';
+import { boulder, canopy, Corridor, fluid, foliage, join, onTrack, Outline, rock, scatter, solid, stone, sweep, tint, type Spot } from './kit';
 import { fbm, NOISE, noise, ridge } from './noise';
-import { buildTerrain, groundHeight, SIZE, type Ground } from './terrain';
+import { buildTerrain, SIZE, type Ground } from './terrain';
 import type { Theme } from './themes';
 
 export interface Scene {
@@ -22,9 +22,16 @@ const color = (v: string, k = 1) => new Color(v).multiplyScalar(k);
 const basic = (v: string, k = 1) => new MeshBasicMaterial({ color: color(v, k), side: DoubleSide });
 const tubeOf = (pts: number[][], r: number, seg = 24, sides = 7) => new TubeGeometry(new CatmullRomCurve3(pts.map(([x, y, z]) => new Vector3(x, y, z))), seg, r, sides);
 
-/** Sorteia lugares no chão, longe da pista e com a inclinação aceita. */
-function spots(c: Ctx, count: number, keep: number, reach: number, height: (x: number, z: number) => number, ok: (y: number, d: number, x: number, z: number) => boolean, scale: [number, number], sink = 0.3): Spot[] {
-  const out: Spot[] = [], { rand, path, track } = c, half = track.spec.half;
+/** Faz o terreno e passa a medir o chão pela malha pronta, para nada flutuar nem afundar. */
+function land(c: Ctx, ground: Ground, cells: number): void {
+  const t = buildTerrain(ground, c.path, cells);
+  c.ground = t.height;
+  c.group.add(t.group);
+}
+
+/** Sorteia lugares no chão com a inclinação aceita, onde as peças de `shapes` cabem inteiras fora da pista. */
+function spots(c: Ctx, shapes: BufferGeometry[], count: number, keep: number, reach: number, height: (x: number, z: number) => number, ok: (y: number, d: number, x: number, z: number) => boolean, scale: [number, number], sink = 0.3): Spot[] {
+  const out: Spot[] = [], { rand, path, track } = c, half = track.spec.half, outlines = shapes.map((g) => new Outline(g));
   for (let tries = 0; out.length < count * c.rich && tries < count * 14; tries++) {
     // Metade junto da pista, onde dá para ver de perto.
     let x: number, z: number;
@@ -39,22 +46,51 @@ function spots(c: Ctx, count: number, keep: number, reach: number, height: (x: n
     const slope = Math.abs(height(x + 4, z) - y) + Math.abs(height(x, z + 4) - y);
     if (slope > 6) continue;
     const k = scale[0] + rand() ** 1.5 * (scale[1] - scale[0]);
-    out.push({ x, y: y - sink * k, z, scale: k, turn: rand() * 7 });
+    const turn = rand() * 7;
+    if (path.fits(outlines, x, y - sink * k, z, k)) out.push({ x, y: y - sink * k, z, scale: k, turn });
   }
   return out;
 }
 
-/** Colunas que seguram a pista. */
-function pillars(c: Ctx, height: (x: number, z: number) => number, every: number, build: (h: number, half: number) => BufferGeometry, material = solid(0.8, 0.1)): void {
-  const { track } = c, list: BufferGeometry[] = [];
-  for (let s = 20; s < track.length - 20; s += every) {
-    const i = Math.floor(s / track.step) % track.count, o = i * 3;
-    if (track.u[o + 1] < 0.72) continue;
-    const x = track.p[o], y = track.p[o + 1] - 1.9 - track.half[i] * 0.86 * Math.abs(track.r[o + 1]), z = track.p[o + 2], g = height(x, z), h = y - g + 3;
-    if (h < 5 || h > 130) continue;
-    const a = Math.atan2(track.t[o], track.t[o + 2]);
-    list.push(build(h, track.half[i]).rotateY(a).translate(x, y - h / 2, z));
-  }
+/** Alguma peça do objeto entra no espaço de corrida? */
+function blocks(path: Corridor, root: Object3D, pad = 0.4): boolean {
+  let bad = false;
+  root.updateMatrixWorld(true);
+  root.traverse((o) => { const m = o as Mesh; if (!bad && m.isMesh && path.hit(m.geometry, m.matrixWorld, pad)) bad = true; });
+  return bad;
+}
+
+interface Support {
+  /** Onde descem as colunas, de -1 (beirada esquerda) a 1 (direita). */
+  legs: number[];
+  /** Coluna em pé, com o meio em y = 0. */
+  column: (h: number) => BufferGeometry;
+  cap: [string, string];
+  /** Altura e comprimento da travessa. */
+  beam: [number, number];
+}
+/**
+ * O que segura a pista: uma travessa encostada por baixo, de beirada a beirada e com a mesma inclinação dela, e as
+ * colunas que descem dali até o chão. Onde uma coluna cairia em cima de outro trecho da pista, procura um lugar ao lado.
+ */
+function pillars(c: Ctx, height: (x: number, z: number) => number, every: number, look: Support, material = solid(0.8, 0.1)): void {
+  const { track, path } = c, list: BufferGeometry[] = [], f = newFrame(), B = new Matrix4(), I = new Matrix4();
+  const build = (s: number): BufferGeometry[] | null => {
+    track.frame(s, f);
+    if (f.uy < 0.72) return null;
+    const [thick, deep] = look.beam, top = -1.2, parts = [tint(new BoxGeometry((f.half + 0.75) * 2, thick, deep).translate(0, top - thick / 2, 0), ...look.cap)];
+    B.makeBasis(new Vector3(f.rx, f.ry, f.rz), new Vector3(f.ux, f.uy, f.uz), new Vector3(-f.tx, -f.ty, -f.tz)).setPosition(f.px, f.py, f.pz);
+    parts[0].applyMatrix4(B);
+    const turn = Math.atan2(f.tx, f.tz);
+    for (const q of look.legs) {
+      const p = new Vector3(q * (f.half - 0.6), top - thick * 0.6, 0).applyMatrix4(B), h = p.y - height(p.x, p.z) + 3;
+      if (h < 4 || h > 130) continue;
+      parts.push(look.column(h).rotateY(turn).translate(p.x, p.y - h / 2, p.z));
+    }
+    return parts.length > 1 && !parts.some((g) => path.hit(g, I, 0.8, -1)) ? parts : null;
+  };
+  for (let s = 20; s < track.length - 20; s += every)
+    for (const d of [0, 8, -8, 16, -16, 24, -24]) { const parts = build(s + d); if (parts) { list.push(...parts); break; } }
   if (!list.length) return;
   const m = new Mesh(join(...list), material);
   m.castShadow = m.receiveShadow = true;
@@ -101,7 +137,11 @@ function gantry(c: Ctx, name: string): void {
 
 /** Anéis ou arcos que a pista atravessa. */
 function gates(c: Ctx, at: number[], make: (half: number, i: number) => Group): void {
-  at.forEach((u, i) => { const s = u * c.track.length; c.group.add(onTrack(c.track, s, make(c.track.halfAt(s), i))); });
+  at.forEach((u, i) => {
+    const s = u * c.track.length, g = make(c.track.halfAt(s), i);
+    // Se uma perna cair em outro trecho da pista, o portal anda um pouco; sem lugar, fica de fora.
+    for (const d of [0, 14, -14, 28, -28, 44, -44, 60, -60]) if (!blocks(c.path, onTrack(c.track, s + d, g))) { c.group.add(g); return; }
+  });
 }
 
 const SCENES: Record<string, (c: Ctx) => void> = {
@@ -232,7 +272,7 @@ const SCENES: Record<string, (c: Ctx) => void> = {
     }));
     traffic.frustumCulled = false;
     group.add(traffic);
-    pillars(c, flat, 62, (h, half) => join(tint(new BoxGeometry(3.4, h, 3), '#2b2d38', '#3a3d4c'), tint(new BoxGeometry(half * 1.7, 1.6, 3.6).translate(0, h / 2 - 0.6, 0), '#3a3d4c')));
+    pillars(c, flat, 62, { legs: [0], beam: [1.7, 3.6], cap: ['#343745', '#3a3d4c'], column: (h) => tint(new BoxGeometry(3.4, h, 3), '#2b2d38', '#3a3d4c') });
   },
 
   baia(c) {
@@ -243,8 +283,7 @@ const SCENES: Record<string, (c: Ctx) => void> = {
       raw: (x, z) => { const d = Math.hypot(x - path.cx, z - path.cz), n = fbm(x / 420 + 7, z / 420 + 3, 5); return (n - 0.535) * 210 + Math.max(0, d - 1500) * 0.06 * (ridge(x / 900, z / 900, 4) - 0.25) * 2 - 6; },
       clear: 16, from: c.track.spec.half + 14, to: 150, low: '#e6d3a0', mid: '#4d8a3c', high: '#3a6b35', cliff: '#9a8a72', steps: [6, 60], strata: 0.15, sparkle: 0, rough: 0.95,
     };
-    c.ground = (x, z) => groundHeight(ground, path, x, z);
-    group.add(buildTerrain(ground, path, c.rich > 0.7 ? 240 : 150));
+    land(c, ground, c.rich > 0.7 ? 240 : 150);
     const frond = (a: number): BufferGeometry => {
       const g = new PlaneGeometry(1.5, 7, 2, 7).rotateX(-Math.PI / 2).translate(0, 0, 3.5), p = g.attributes.position;
       for (let i = 0; i < p.count; i++) { const z = p.getZ(i), x = p.getX(i); p.setX(i, x * Math.sin(Math.min(1, z / 7 + 0.1) * 2.9) * (i % 2 ? 1 : 0.72)); p.setY(i, 1.3 * Math.sin(z * 0.42) - z * z * 0.07 - Math.abs(x) * 0.5); }
@@ -252,16 +291,16 @@ const SCENES: Record<string, (c: Ctx) => void> = {
       return tint(g.rotateY(a), '#3f7a2a', '#79a83a');
     };
     const palm = join(tint(tubeOf([[0, 0, 0], [0.5, 4, 0], [1.3, 8, 0.2], [2.4, 12, 0.3]], 0.28, 10, 7), '#7a6246', '#a48a62'), ...Array.from({ length: 11 }, (_, i) => frond((i / 11) * 6.28 + (i % 2) * 0.2).rotateX((i % 3) * 0.1).translate(2.4, 12, 0.3)), ...[0, 2, 4].map((a) => tint(new SphereGeometry(0.34, 8, 6).translate(2.4 + Math.cos(a) * 0.5, 11.6, 0.3 + Math.sin(a) * 0.5), '#6a8a2c')));
-    scatter(group, palm, solid(0.8), spots(c, 620, 9, 3000, c.ground, (y) => y > 2 && y < 50, [0.7, 1.5]), true);
-    scatter(group, canopy(2.6, 0, 1, 0, 3, '#235423', '#86b84a', 26, 0.8), foliage(), spots(c, 620, 8, 2600, c.ground, (y) => y > 5, [0.5, 1.8]), true);
-    scatter(group, boulder(4, 6, 5, 0.5, '#7f7566', '#c2b59c'), stone(1.1), spots(c, 130, 10, 2600, c.ground, (y) => y > -8 && y < 14, [0.5, 2.4]), true);
+    scatter(group, palm, solid(0.8), spots(c, [palm], 620, 9, 3000, c.ground!, (y) => y > 2 && y < 50, [0.7, 1.5]), true);
+    { const shape = canopy(2.6, 0, 1, 0, 3, '#235423', '#86b84a', 26, 0.8); scatter(group, shape, foliage(), spots(c, [shape], 620, 8, 2600, c.ground!, (y) => y > 5, [0.5, 1.8]), true); }
+    { const shape = boulder(4, 6, 5, 0.5, '#7f7566', '#c2b59c'); scatter(group, shape, stone(1.1), spots(c, [shape], 130, 10, 2600, c.ground!, (y) => y > -8 && y < 14, [0.5, 2.4]), true); }
     // Cata-ventos no mar
     const mast = tint(new CylinderGeometry(1.1, 2.3, 92, 18).translate(0, 46, 0), '#f5f6f4'), nac = tint(new CapsuleGeometry(2, 7, 6, 14).rotateX(Math.PI / 2).translate(0, 93, 1), '#eef0ee');
     const blade = () => { const g = new BoxGeometry(2.6, 44, 0.5, 1, 8).translate(0, 23, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) * (1.15 - y / 50) + 0.4); } g.computeVertexNormals(); return tint(g, '#fbfcfa'); };
     const rotor = join(...[0, 1, 2].map((i) => blade().rotateZ((i * Math.PI * 2) / 3)), tint(new SphereGeometry(2.1, 14, 10).scale(1, 1, 1.3), '#e8ebe8')), mat = solid(0.45);
     for (let i = 0; i < 26; i++) {
       const a = (i / 26) * 6.28 + (i % 3) * 0.12, d = 820 + (i % 4) * 210, x = path.cx + Math.cos(a) * d * 1.15, z = path.cz + Math.sin(a) * d;
-      if (path.near(x, z).d < 90 || c.ground(x, z) > 12) continue;
+      if (path.near(x, z).d < 90 || c.ground!(x, z) > 12) continue;
       const g = new Group(), m = new Mesh(join(mast, nac), mat), r = new Mesh(rotor, mat);
       m.castShadow = r.castShadow = true;
       r.position.set(0, 93, 6.5);
@@ -271,16 +310,28 @@ const SCENES: Record<string, (c: Ctx) => void> = {
     // Veleiros
     const boat = join(tint(new SphereGeometry(1, 18, 10, 0, 6.3, Math.PI / 2, Math.PI / 2).scale(2, 2, 6.5), '#f7f7f3'), tint(new CylinderGeometry(0.1, 0.14, 15, 6).translate(0, 7.5, 0), '#d8d2c4'), (() => { const g = new PlaneGeometry(1, 1, 1, 1); g.attributes.position.setXYZ(0, 0, 14.6, 0.2); g.attributes.position.setXYZ(1, 0, 14.6, 0.2); g.attributes.position.setXYZ(2, 0, 1.6, 0.2); g.attributes.position.setXYZ(3, 1.2, 1.9, 6.4); g.computeVertexNormals(); return tint(g, '#ffd21f', '#ffffff'); })(), (() => { const g = new PlaneGeometry(1, 1); g.attributes.position.setXYZ(0, 0, 12.6, -0.2); g.attributes.position.setXYZ(1, 0, 12.6, -0.2); g.attributes.position.setXYZ(2, 0, 1.4, -0.2); g.attributes.position.setXYZ(3, 0.6, 1.4, -6); g.computeVertexNormals(); return tint(g, '#04803f', '#ffffff'); })());
     scatter(group, boat, solid(0.6), Array.from({ length: 60 }, () => ({ x: path.cx + (c.rand() - 0.5) * 2600, y: 0, z: path.cz + (c.rand() - 0.5) * 2600, turn: c.rand() * 7, scale: 0.9 + c.rand() * 0.8 })).filter((s) => path.near(s.x, s.z).d > 34 && c.ground!(s.x, s.z) < -3));
-    // Ponte estaiada nas duas retas maiores
-    for (const u of [0.05, 0.1, 0.74, 0.8]) {
-      const s = u * c.track.length, half = c.track.halfAt(s) + 2.6, H = 62, mast2 = new Group(), list: BufferGeometry[] = [], cables: BufferGeometry[] = [];
+    // Ponte estaiada: duas torres nascem no mar, uma em cada beirada, e cada cabo termina no muro do lado dele.
+    const calm = (s: number) => { let k = 0; for (let d = -80; d <= 80; d += 8) k = Math.max(k, Math.abs(c.track.kappaAt(s + d))); return k; };
+    for (const u of [0.05, 0.11, 0.74, 0.8]) {
+      let s = u * c.track.length;
+      for (let d = -70; d <= 70; d += 7) if (calm(u * c.track.length + d) < calm(s)) s = u * c.track.length + d;
+      const f = c.track.frame(s, newFrame()), H = 50, out = f.half + 2.35, flat = new Vector3(f.rx, 0, f.rz).normalize(), list: BufferGeometry[] = [], cables: BufferGeometry[] = [];
+      const edge = (q: number, y: number, x = out) => new Vector3(f.px, f.py + y, f.pz).addScaledVector(flat, q * x).add(new Vector3(0, y < 1 ? f.ry * q * x : 0, 0));
+      const rod = (a: Vector3, b: Vector3, r0: number, r1: number, sides: number, ...tone: [string, string?]) => { const l = a.distanceTo(b), g = new CylinderGeometry(r1, r0, l, sides).applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), b.clone().sub(a).normalize())); return tint(g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), ...tone); };
       for (const q of [-1, 1]) {
-        list.push(tint(tubeOf([[q * (half + 5), -34, 0], [q * half, 0, 0], [q * half * 0.62, H * 0.6, 0], [q * 1.4, H, 0]], 1.5, 24, 10), '#f6f4ec', '#ffffff'));
-        for (let k = 1; k <= 11; k++) for (const d of [-1, 1]) { const g = new CylinderGeometry(0.09, 0.09, 1, 5).toNonIndexed(), a = new Vector3(q * (1.4 + half * 0.03 * k), H - k * 1.9, 0), b = new Vector3(q * (half - 1), 0.9, d * (8 + k * 8)), v = b.clone().sub(a), l = v.length(); g.scale(1, l, 1).translate(0, l / 2, 0).rotateX(Math.PI / 2); const m = new Mesh(); m.position.copy(a); m.lookAt(b); m.updateMatrix(); g.applyMatrix4(m.matrix); cables.push(tint(g, '#ffd66b')); }
+        const foot = edge(q, -f.py - 12), top = edge(q, H);
+        list.push(rod(foot, top, 1.9, 1.15, 14, '#e9e7de', '#ffffff'), tint(new SphereGeometry(1.5, 14, 10).translate(top.x, top.y, top.z), '#ffd66b'), tint(new CylinderGeometry(4, 4, 2.6, 18).translate(foot.x, 0.6, foot.z), '#b9bdb6'));
+        for (let k = 1; k <= 9; k++) for (const d of [-1, 1]) {
+          const e = c.track.frame(s + d * (6 + k * 7.5), newFrame()), x = q * (e.half + 0.37);
+          const line = rod(edge(q, H - k * 2.1), new Vector3(e.px + e.rx * x + e.ux * 1.1, e.py + e.ry * x + e.uy * 1.1, e.pz + e.rz * x + e.uz * 1.1), 0.1, 0.1, 6, '#ffd66b');
+          // Em pista que já começa a virar, o cabo mais comprido cortaria a curva: esse não entra.
+          if (!path.hit(line, new Matrix4(), 0.1)) cables.push(line);
+        }
       }
-      const a = new Mesh(join(...list), solid(0.55)), b = new Mesh(join(...cables), solid(0.4, 0.3)); a.castShadow = true; mast2.add(a, b); group.add(onTrack(c.track, s, mast2));
+      for (const y of [-2.6, H * 0.5, H - 1]) list.push(rod(edge(-1, y), edge(1, y), 0.95, 0.95, 10, '#f6f4ec'));
+      const a = new Mesh(join(...list), solid(0.55)), b = new Mesh(join(...cables), solid(0.4, 0.3)); a.castShadow = true; group.add(a, b);
     }
-    pillars(c, () => -14, 84, (h, half) => join(tint(new CylinderGeometry(1.7, 2.4, h, 14), '#cfd2cc', '#f2f1ea'), tint(new BoxGeometry(half * 1.5, 1.7, 4).translate(0, h / 2 - 0.8, 0), '#f2f1ea'), tint(new CylinderGeometry(4.2, 4.2, 2.4, 16).translate(0, -h / 2 + 14.6, 0), '#b9bdb6')));
+    pillars(c, () => -14, 84, { legs: [-1, 1], beam: [1.8, 3.4], cap: ['#dcdcd4', '#f2f1ea'], column: (h) => join(tint(new CylinderGeometry(1.05, 1.5, h, 14), '#cfd2cc', '#f2f1ea'), tint(new CylinderGeometry(3, 3, 2.4, 16).translate(0, -h / 2 + 17.6, 0), '#b9bdb6')) });
   },
 
   canion(c) {
@@ -293,15 +344,14 @@ const SCENES: Record<string, (c: Ctx) => void> = {
       },
       clear: 5, from: track.spec.half + 4, to: track.spec.half + 62, low: '#c58a55', mid: '#b56a3c', high: '#c98a58', cliff: '#a84a28', steps: [14, 120], strata: 0.85, sparkle: 0, rough: 0.97,
     };
-    c.ground = (x, z) => groundHeight(ground, path, x, z);
-    group.add(buildTerrain(ground, path, c.rich > 0.7 ? 300 : 180));
+    land(c, ground, c.rich > 0.7 ? 300 : 180);
     group.add(new Mesh(new PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2).translate(path.cx, 4, path.cz), fluid({ deep: color('#1c4a44'), shallow: color('#3f7f66'), sky: color('#e59a72'), fog: color(theme.fog), fogDensity: theme.fogDensity, sun: new Vector3(...theme.sky.sun), sunColor: color(theme.sky.sunColor), lava: false, calm: 0.5 }, time)));
     // Mandacarus
     const arm = (pts: number[][], r: number) => tint(tubeOf(pts, r, 10, 8), '#3c6b3a', '#7da05a');
     const cactus = join(arm([[0, 0, 0], [0, 3, 0], [0.1, 6.4, 0]], 0.42), arm([[0, 2.4, 0], [1.2, 2.7, 0], [1.5, 3.6, 0], [1.5, 5.6, 0]], 0.3), arm([[0, 3, 0], [-1, 3.3, 0.2], [-1.3, 4.1, 0.2], [-1.2, 6, 0.2]], 0.28), arm([[0, 1.8, 0], [0.1, 2, 1.1], [0.1, 2.8, 1.4], [0.1, 4.6, 1.4]], 0.27), ...[[0.1, 6.5, 0], [1.5, 5.7, 0], [-1.2, 6.1, 0.2]].map(([x, y, z]) => tint(new SphereGeometry(0.34, 8, 6).translate(x, y, z), '#d83a6a')));
-    scatter(group, cactus, solid(0.85), spots(c, 560, 5, 2400, c.ground, (y) => y > 8, [0.7, 1.7]), true);
-    scatter(group, boulder(3, 5, 7, 0.5, '#8f4526', '#cf8453'), stone(1.4), spots(c, 620, 4, 2600, c.ground, (y) => y > 5, [0.3, 2.6]), true);
-    scatter(group, canopy(1.3, 0, 0.5, 0, 8, '#6f6a2c', '#d2c267', 16, 0.8), foliage(), spots(c, 800, 4, 2200, c.ground, (y) => y > 8, [0.4, 1.3]), false);
+    scatter(group, cactus, solid(0.85), spots(c, [cactus], 560, 5, 2400, c.ground!, (y) => y > 8, [0.7, 1.7]), true);
+    { const shape = boulder(3, 5, 7, 0.5, '#8f4526', '#cf8453'); scatter(group, shape, stone(1.4), spots(c, [shape], 620, 4, 2600, c.ground!, (y) => y > 5, [0.3, 2.6]), true); }
+    { const shape = canopy(1.3, 0, 0.5, 0, 8, '#6f6a2c', '#d2c267', 16, 0.8); scatter(group, shape, foliage(), spots(c, [shape], 800, 4, 2200, c.ground!, (y) => y > 8, [0.4, 1.3]), false); }
     // Arcos naturais de pedra
     gates(c, [0.1, 0.235, 0.33, 0.45, 0.53, 0.68, 0.79, 0.9], (half, i) => {
       const g = new Group(), r = half + 9 + (i % 3) * 5, geo = new TorusGeometry(r, 5.4, 14, 46, Math.PI * 1.24).rotateZ(-Math.PI * 0.12), p = geo.attributes.position, v = new Vector3();
@@ -321,7 +371,7 @@ const SCENES: Record<string, (c: Ctx) => void> = {
       g.position.set(path.cx + Math.cos(a) * d, y, path.cz + Math.sin(a) * d); g.scale.setScalar(1.5); g.add(m); group.add(g);
       c.tick.push((t) => { g.position.y = y + Math.sin(t * 0.3 + i) * 7; });
     }
-    pillars(c, c.ground, 58, (h, half) => join(tint(new BoxGeometry(2.6, h, 2.6), '#6d4a38', '#8d6a52'), tint(new BoxGeometry(half * 1.6, 1.4, 3).translate(0, h / 2 - 0.6, 0), '#8d6a52')));
+    pillars(c, c.ground!, 58, { legs: [-0.72, 0.72], beam: [1.5, 3], cap: ['#7d5b46', '#8d6a52'], column: (h) => tint(new BoxGeometry(2.1, h, 2.1), '#6d4a38', '#8d6a52') });
   },
 
   geleira(c) {
@@ -330,12 +380,11 @@ const SCENES: Record<string, (c: Ctx) => void> = {
       raw: (x, z) => { const d = Math.hypot(x - path.cx, z - path.cz), far = Math.min(1, Math.max(0, d - 350) / 1100); return 14 + fbm(x / 170, z / 170, 4) * 62 + ridge(x / 620 + 3, z / 620, 6) ** 1.7 * (110 + 560 * far); },
       clear: 5, from: track.spec.half + 5, to: track.spec.half + 92, low: '#a9c9da', mid: '#dcebf2', high: '#f4f9fc', cliff: '#4f6b80', steps: [26, 90], strata: 0.25, sparkle: 0.9, rough: 0.72,
     };
-    c.ground = (x, z) => groundHeight(ground, path, x, z);
-    group.add(buildTerrain(ground, path, c.rich > 0.7 ? 300 : 180));
+    land(c, ground, c.rich > 0.7 ? 300 : 180);
     const ice = new MeshPhysicalMaterial({ color: '#7fd0ee', roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.82, clearcoat: 1, emissive: '#0d6a8c', emissiveIntensity: 0.55, flatShading: true, side: DoubleSide });
     const shard = (h: number, r: number, a: number, b: number) => new ConeGeometry(r, h, 6, 1).translate(0, h / 2, 0).rotateZ(a).rotateX(b).toNonIndexed();
-    scatter(group, join(shard(11, 1.6, 0, 0), shard(8, 1.3, 0.45, 0.1), shard(7, 1.1, -0.4, 0.2), shard(6, 1.1, 0.1, -0.5), shard(5, 0.9, -0.2, 0.55)), ice, spots(c, 300, 5, 2000, c.ground, () => true, [0.4, 2.3]), true);
-    scatter(group, boulder(4, 6, 12, 0.4, '#6f90a6', '#f6fbfd'), stone(1), spots(c, 320, 5, 2400, c.ground, () => true, [0.4, 2.6]), true);
+    { const shape = join(shard(11, 1.6, 0, 0), shard(8, 1.3, 0.45, 0.1), shard(7, 1.1, -0.4, 0.2), shard(6, 1.1, 0.1, -0.5), shard(5, 0.9, -0.2, 0.55)); scatter(group, shape, ice, spots(c, [shape], 300, 5, 2000, c.ground!, () => true, [0.4, 2.3]), true); }
+    { const shape = boulder(4, 6, 12, 0.4, '#6f90a6', '#f6fbfd'); scatter(group, shape, stone(1), spots(c, [shape], 320, 5, 2400, c.ground!, () => true, [0.4, 2.6]), true); }
     // Túneis de gelo
     for (const [a, b] of [[0.17, 0.255], [0.6, 0.665]]) {
       const from = a * track.length, to = b * track.length, wallOf = (grow: number) => (u: number, half: number, s: number): [number, number] => { const q = (u * 1.24 - 0.12) * Math.PI, edge = Math.min(1, Math.min(s - from, to - s) / 26), n = 1 + (noise(u * 7 + s * 0.05, s * 0.09) - 0.5) * 0.2; return [-Math.cos(q) * (half + 4 + grow) * n, Math.sin(q) * (half * 0.95 + 3 + grow + (1 - edge) * 5) * n - 0.6]; };
@@ -350,19 +399,19 @@ const SCENES: Record<string, (c: Ctx) => void> = {
       outer.castShadow = true;
       group.add(inner, outer);
       for (const s of [from, to]) { const rim = new Mesh(new TorusGeometry(track.halfAt(s) + 6.5, 2.9, 6, 30, Math.PI * 1.24).rotateZ(-Math.PI * 0.12), new MeshStandardMaterial({ color: '#dff0f8', roughness: 0.5, flatShading: true })); rim.castShadow = true; group.add(onTrack(track, s, rim, 0, 0)); }
-      for (let s = from + 12; s < to - 8; s += 22) { const l = new Mesh(sweep(track, s, s + 0.7, 0.7, (u, half) => { const q = u * Math.PI; return [-Math.cos(q) * (half + 1.9), Math.sin(q) * (half * 0.86 + 1.4) + 0.4]; }, 24), basic('#4dffd2', 1.25)); group.add(l); }
+      for (let s = from + 12; s < to - 8; s += 22) { const l = new Mesh(sweep(track, s, s + 0.7, 0.7, (u, half) => { const q = u * Math.PI; return [-Math.sign(Math.cos(q)) * Math.abs(Math.cos(q)) ** 0.72 * (half + 1.9), Math.sin(q) * (half * 0.86 + 1.4) + 0.4]; }, 24), basic('#4dffd2', 1.25)); group.add(l); }
     }
     // Base de pesquisa
     const base = new Group(), orange = new MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
     const dome = join(tint(new SphereGeometry(7, 24, 12, 0, 6.3, 0, 1.57), '#e8571e', '#ff8a3a'), tint(new CylinderGeometry(7.2, 7.4, 2.4, 24).translate(0, -1, 0), '#e9eef2'), tint(new BoxGeometry(4, 4, 10).translate(0, 1, 8), '#f1f4f6'), tint(new BoxGeometry(2.4, 2.8, 0.3).translate(0, 0.6, 13.1), '#23303a'));
-    scatter(base, dome, orange, spots(c, 16, 26, 900, c.ground, (y) => y < 90, [0.8, 1.5], -0.1), true);
+    scatter(base, dome, orange, spots(c, [dome], 16, 26, 900, c.ground!, (y) => y < 90, [0.8, 1.5], -0.1), true);
     group.add(base);
     // Pinguins na torcida
     const bird = join(tint(new CapsuleGeometry(0.28, 0.5, 5, 12).translate(0, 0.62, 0), '#11151c'), tint(new SphereGeometry(0.24, 12, 10).scale(0.9, 1.5, 0.7).translate(0, 0.6, 0.13), '#f7f9fa'), tint(new SphereGeometry(0.21, 12, 10).translate(0, 1.22, 0.03), '#11151c'), tint(new ConeGeometry(0.06, 0.24, 6).rotateX(1.57).translate(0, 1.2, 0.3), '#f29a1c'), tint(new SphereGeometry(0.1, 8, 6).scale(1, 0.4, 1.6).translate(0.13, 0.05, 0.1), '#f29a1c'), tint(new SphereGeometry(0.1, 8, 6).scale(1, 0.4, 1.6).translate(-0.13, 0.05, 0.1), '#f29a1c'));
     const flock: Spot[] = [];
-    for (let i = 0; i < 220; i++) { const s = (rand() < 0.5 ? rand() * 220 - 40 : Math.floor(rand() * 9) * 410 + rand() * 40), j = Math.floor((((s % track.length) + track.length) % track.length) / track.step) % track.count, o = j * 3, side = rand() < 0.5 ? -1 : 1, d = track.spec.half + 3 + rand() * 7, x = track.p[o] + track.r[o] * d * side, z = track.p[o + 2] + track.r[o + 2] * d * side; flock.push({ x, y: c.ground(x, z) - 0.05, z, scale: 0.9 + rand() * 0.7, turn: Math.atan2(-track.r[o] * side, -track.r[o + 2] * side) }); }
+    for (let i = 0; i < 220; i++) { const s = (rand() < 0.5 ? rand() * 220 - 40 : Math.floor(rand() * 9) * 410 + rand() * 40), j = Math.floor((((s % track.length) + track.length) % track.length) / track.step) % track.count, o = j * 3, side = rand() < 0.5 ? -1 : 1, d = track.spec.half + 3 + rand() * 7, x = track.p[o] + track.r[o] * d * side, z = track.p[o + 2] + track.r[o + 2] * d * side; flock.push({ x, y: c.ground!(x, z) - 0.05, z, scale: 0.9 + rand() * 0.7, turn: Math.atan2(-track.r[o] * side, -track.r[o + 2] * side) }); }
     scatter(group, bird, solid(0.6), flock, true);
-    pillars(c, c.ground, 58, (h, half) => join(tint(new CylinderGeometry(1.2, 1.8, h, 8), '#5f7c8f', '#a9c9d8'), tint(new BoxGeometry(half * 1.5, 1.3, 2.8).translate(0, h / 2 - 0.6, 0), '#a9c9d8')));
+    pillars(c, c.ground!, 58, { legs: [-0.72, 0.72], beam: [1.4, 2.8], cap: ['#8fb3c4', '#a9c9d8'], column: (h) => tint(new CylinderGeometry(0.95, 1.45, h, 8), '#5f7c8f', '#a9c9d8') });
 
   },
 
@@ -372,8 +421,7 @@ const SCENES: Record<string, (c: Ctx) => void> = {
       raw: (x, z) => { const d = Math.hypot(x - path.cx, z - path.cz), n = fbm(x / 260 + 5, z / 260 + 2, 5), river = Math.min(1, Math.abs(noise(x / 430 + 2, z / 430 + 7) - 0.5) * 8); return (n * 74 - 12) * (0.3 + 0.7 * river) + Math.max(0, d - 900) * 0.13 * ridge(x / 700, z / 700, 4); },
       clear: 5, from: track.spec.half + 3, to: track.spec.half + 48, low: '#5b5a34', mid: '#3c6a2a', high: '#4a7d33', cliff: '#5d5b4c', steps: [9, 70], strata: 0.2, sparkle: 0, rough: 0.96,
     };
-    c.ground = (x, z) => groundHeight(ground, path, x, z);
-    group.add(buildTerrain(ground, path, c.rich > 0.7 ? 260 : 160));
+    land(c, ground, c.rich > 0.7 ? 260 : 160);
     group.add(new Mesh(new PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2).translate(path.cx, 7, path.cz), fluid({ deep: color('#1d2a1c'), shallow: color('#3a4a2a'), sky: color('#d9e3b8'), fog: color(theme.fog), fogDensity: theme.fogDensity, sun: new Vector3(...theme.sky.sun), sunColor: color(theme.sky.sunColor), lava: false, calm: 0.35 }, time)));
     const bark = solid(0.95), leaf = foliage();
     const trunk = (h: number, r: number) => {
@@ -383,23 +431,23 @@ const SCENES: Record<string, (c: Ctx) => void> = {
       return tint(g, '#5a4a36', '#8a7a5c');
     };
     const limb = (a: number, y: number, l: number, r: number) => tint(tubeOf([[0, y, 0], [Math.cos(a) * l * 0.5, y + l * 0.22, Math.sin(a) * l * 0.5], [Math.cos(a) * l, y + l * 0.62, Math.sin(a) * l]], r, 6, 6), '#6d5c44', '#8a7a5c');
-    const giant = spots(c, 430, 7, 2300, c.ground, (y) => y > 7.6, [0.7, 1.55]), tall = spots(c, 1000, 5, 2600, c.ground, (y) => y > 7.4, [0.6, 1.7]), bush = spots(c, 1300, 2.5, 1900, c.ground, (y) => y > 7.2, [0.5, 1.9]);
-    scatter(group, join(trunk(40, 2), limb(0.3, 27, 11, 0.6), limb(2.2, 29, 12, 0.6), limb(4.3, 26, 11, 0.55)), bark, giant, true, 600);
     const blob = (r: number, x: number, y: number, z: number, s: number, a: string, b: string) => canopy(r, x, y, z, s, a, b, r > 7 ? 54 : 34, 0.6);
-    scatter(group, join(blob(11, 0, 42, 0, 1, '#1f4a1c', '#6aa838'), blob(8, 10, 35, 3, 2, '#1d4419', '#5b9a32'), blob(8.5, -7, 36, 9, 3, '#1d4419', '#72ac3a'), blob(8, -5, 34, -10, 4, '#1b3f18', '#5b9a32')), leaf, giant, true, 600);
-    scatter(group, trunk(17, 0.7), bark, tall, true, 600);
-    scatter(group, join(blob(5.4, 0, 17, 0, 5, '#27551f', '#86b840'), blob(3.9, 3.6, 13.6, 1, 6, '#234d1c', '#6fa636'), blob(3.9, -2.6, 13.4, -2.8, 7, '#234d1c', '#7cb23c')), leaf, tall, true, 600);
-    scatter(group, canopy(2.1, 0, 1, 0, 11, '#1e4a1c', '#7fb53a', 24, 0.85), leaf, bush, false, 500);
+    const giantWood = join(trunk(40, 2), limb(0.3, 27, 11, 0.6), limb(2.2, 29, 12, 0.6), limb(4.3, 26, 11, 0.55)), giantLeaf = join(blob(11, 0, 42, 0, 1, '#1f4a1c', '#6aa838'), blob(8, 10, 35, 3, 2, '#1d4419', '#5b9a32'), blob(8.5, -7, 36, 9, 3, '#1d4419', '#72ac3a'), blob(8, -5, 34, -10, 4, '#1b3f18', '#5b9a32'));
+    const tallWood = trunk(17, 0.7), tallLeaf = join(blob(5.4, 0, 17, 0, 5, '#27551f', '#86b840'), blob(3.9, 3.6, 13.6, 1, 6, '#234d1c', '#6fa636'), blob(3.9, -2.6, 13.4, -2.8, 7, '#234d1c', '#7cb23c')), bushLeaf = canopy(2.1, 0, 1, 0, 11, '#1e4a1c', '#7fb53a', 24, 0.85);
+    const giant = spots(c, [giantWood, giantLeaf], 430, 7, 2300, c.ground!, (y) => y > 7.6, [0.7, 1.55]), tall = spots(c, [tallWood, tallLeaf], 1000, 5, 2600, c.ground!, (y) => y > 7.4, [0.6, 1.7]), bush = spots(c, [bushLeaf], 1300, 2.5, 1900, c.ground!, (y) => y > 7.2, [0.5, 1.9]);
+    scatter(group, giantWood, bark, giant, true, 600); scatter(group, giantLeaf, leaf, giant, true, 600);
+    scatter(group, tallWood, bark, tall, true, 600); scatter(group, tallLeaf, leaf, tall, true, 600);
+    scatter(group, bushLeaf, leaf, bush, false, 500);
     // Samambaias e bananeiras na beira
     const leafy = (n: number, l: number, w: number, a: string, b: string) => join(...Array.from({ length: n }, (_, i) => { const g = new PlaneGeometry(w, l, 2, 6).rotateX(-Math.PI / 2).translate(0, 0, l / 2), p = g.attributes.position; for (let k = 0; k < p.count; k++) { const z = p.getZ(k), t = z / l; p.setX(k, p.getX(k) * Math.sin(t * 2.7 + 0.35)); p.setY(k, l * (0.85 * t - 0.75 * t * t) - Math.abs(p.getX(k)) * 0.3); } g.computeVertexNormals(); return tint(g.rotateY((i / n) * 6.28 + (i % 2) * 0.3), a, b); }));
-    scatter(group, leafy(9, 2.6, 0.55, '#2f6a22', '#8fc04a'), solid(0.7), spots(c, 1100, 2.5, 1700, c.ground, (y) => y > 7.5, [0.6, 1.7], 0), false, 500);
-    scatter(group, leafy(7, 4.6, 1.15, '#3a7d28', '#b3d455'), solid(0.6), spots(c, 460, 3, 1700, c.ground, (y) => y > 7.5, [0.6, 1.3], 0), true, 500);
+    { const shape = leafy(9, 2.6, 0.55, '#2f6a22', '#8fc04a'); scatter(group, shape, solid(0.7), spots(c, [shape], 1100, 2.5, 1700, c.ground!, (y) => y > 7.5, [0.6, 1.7], 0), false, 500); }
+    { const shape = leafy(7, 4.6, 1.15, '#3a7d28', '#b3d455'); scatter(group, shape, solid(0.6), spots(c, [shape], 460, 3, 1700, c.ground!, (y) => y > 7.5, [0.6, 1.3], 0), true, 500); }
     // Ruínas
     const stone = ['#6c6a55', '#a3a184'] as const, step = (w: number, h: number, y: number) => tint(new BoxGeometry(w, h, w).translate(0, y, 0), ...stone);
     const pyramid = join(...Array.from({ length: 8 }, (_, i) => step(60 - i * 6.6, 6, i * 6 + 1)), tint(new BoxGeometry(9, 50, 30).rotateX(-0.84).translate(0, 21, 24), ...stone), step(11, 9, 52), tint(new BoxGeometry(5, 6, 12).translate(0, 51, 0), '#15180f'));
-    scatter(group, pyramid, rockMaterial('#8b8a6e'), spots(c, 5, 52, 1300, c.ground, (y) => y > 8, [0.9, 1.5], 3), true);
+    scatter(group, pyramid, rockMaterial('#8b8a6e'), spots(c, [pyramid], 5, 52, 1300, c.ground!, (y) => y > 8, [0.9, 1.5], 3), true);
     const column = join(tint(new CylinderGeometry(1.2, 1.35, 11, 12).translate(0, 5.5, 0), ...stone), tint(new BoxGeometry(3.6, 1, 3.6).translate(0, 11.4, 0), ...stone), tint(new BoxGeometry(3.6, 1, 3.6), ...stone));
-    scatter(group, column, rockMaterial('#8b8a6e'), spots(c, 70, 3, 1000, c.ground, (y) => y > 8, [0.7, 1.3]), true);
+    scatter(group, column, rockMaterial('#8b8a6e'), spots(c, [column], 70, 3, 1000, c.ground!, (y) => y > 8, [0.7, 1.3]), true);
     gates(c, [0.08, 0.27, 0.46, 0.64, 0.83], (half) => {
       const g = new Group(), q = (w: number, h: number, d: number, x: number, y: number, rz = 0) => tint(new BoxGeometry(w, h, d).rotateZ(rz).translate(x, y, 0), ...stone), w = half + 3.4;
       const m = new Mesh(join(q(5, 24, 6, -w, 6), q(5, 24, 6, w, 6), q(w * 2 + 9, 4.4, 7, 0, 19.6), q(w * 1.3, 3.4, 6, 0, 23), q(w * 0.6, 3, 5, 0, 26), q(6.4, 2, 7.4, -w, 12), q(6.4, 2, 7.4, w, 12)), rockMaterial('#8b8a6e')); m.castShadow = m.receiveShadow = true;
@@ -413,11 +461,11 @@ const SCENES: Record<string, (c: Ctx) => void> = {
     for (let i = 0; i < 400 && falls < 7; i++) {
       const s = rand() * track.length, j = Math.floor(s / track.step) % track.count, o = j * 3, side = rand() < 0.5 ? -1 : 1, d = 34 + rand() * 50, x = track.p[o] + track.r[o] * d * side, z = track.p[o + 2] + track.r[o + 2] * d * side;
       if (path.near(x, z).d < 32) continue;
-      const g = new Group(), y = c.ground(x, z), H = 34, cliff = new Mesh(rock(17, 3, i, 0.4).scale(1.1, 1.5, 0.8), rockMaterial('#5d5f4e')); cliff.position.set(0, H * 0.3, -11); cliff.castShadow = cliff.receiveShadow = true;
+      const g = new Group(), y = c.ground!(x, z), H = 34, cliff = new Mesh(rock(17, 3, i, 0.4).scale(1.1, 1.5, 0.8), rockMaterial('#5d5f4e')); cliff.position.set(0, H * 0.3, -11); cliff.castShadow = cliff.receiveShadow = true;
       const w = new Mesh(new PlaneGeometry(9, H, 6, 12), fall), p = w.geometry.attributes.position; for (let k = 0; k < p.count; k++) p.setZ(k, 3.2 - ((p.getY(k) / H + 0.5) ** 3) * 4); w.position.set(0, H * 0.42, 1.5);
-      g.add(cliff, w); g.position.set(x, y - 2, z); g.lookAt(track.p[o], y - 2, track.p[o + 2]); group.add(g); falls++;
+      g.add(cliff, w); g.position.set(x, y - 2, z); g.lookAt(track.p[o], y - 2, track.p[o + 2]); if (blocks(path, g, 2)) continue; group.add(g); falls++;
     }
-    pillars(c, c.ground, 54, (h, half) => join(tint(new CylinderGeometry(1.5, 1.9, h, 8), '#55573f', '#85866a'), tint(new BoxGeometry(half * 1.5, 1.5, 3.2).translate(0, h / 2 - 0.6, 0), '#85866a')));
+    pillars(c, c.ground!, 54, { legs: [-0.75, 0.75], beam: [1.6, 3.2], cap: ['#6f7056', '#85866a'], column: (h) => tint(new CylinderGeometry(1.15, 1.5, h, 8), '#55573f', '#85866a') });
   },
 
   forja(c) {
@@ -426,17 +474,16 @@ const SCENES: Record<string, (c: Ctx) => void> = {
       raw: (x, z) => { const d = Math.hypot(x - path.cx, z - path.cz), n = fbm(x / 150 + 3, z / 150 + 8, 5); return (n - 0.53) * 120 + Math.max(0, d - 720) * 0.55 * (0.4 + ridge(x / 260, z / 260, 5)); },
       clear: 9, from: track.spec.half + 5, to: track.spec.half + 60, low: '#1a1413', mid: '#2a2220', high: '#3a2f2c', cliff: '#3b2c28', steps: [10, 120], strata: 0.3, sparkle: 0, rough: 0.9,
     };
-    c.ground = (x, z) => groundHeight(ground, path, x, z);
-    group.add(buildTerrain(ground, path, c.rich > 0.7 ? 260 : 160));
+    land(c, ground, c.rich > 0.7 ? 260 : 160);
     group.add(new Mesh(new PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2).translate(path.cx, 1, path.cz), fluid({ deep: color('#000'), shallow: color('#000'), sky: color('#000'), fog: color(theme.fog), fogDensity: theme.fogDensity, sun: new Vector3(0, 1, 0), sunColor: color('#000'), lava: true, calm: 1 }, time)));
     const column = (n: number) => join(...Array.from({ length: n }, (_, i) => { const a = i * 2.4, r = Math.sqrt(i) * 2.5, h = 30 - i * 2.2 + ((i * 7) % 5) * 2.2; return tint(new CylinderGeometry(1.7, 1.75, h, 6).translate(Math.cos(a) * r, h / 2 - 8, Math.sin(a) * r), '#241c1b', '#4a3d3a'); }));
-    scatter(group, column(11), solid(0.85), spots(c, 200, 12, 1900, c.ground, () => true, [0.5, 2.1]), true);
-    scatter(group, boulder(4, 6, 21, 0.55, '#2a2221', '#5a4a46'), stone(1.1), spots(c, 340, 6, 1900, c.ground, () => true, [0.4, 2.6]), true);
+    { const shape = column(11); scatter(group, shape, solid(0.85), spots(c, [shape], 200, 12, 1900, c.ground!, () => true, [0.5, 2.1]), true); }
+    { const shape = boulder(4, 6, 21, 0.55, '#2a2221', '#5a4a46'); scatter(group, shape, stone(1.1), spots(c, [shape], 340, 6, 1900, c.ground!, () => true, [0.4, 2.6]), true); }
     // Siderúrgica
     const steel = new MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.48 }), A = '#3c3733', B = '#6a5c52';
     const stack = join(tint(new CylinderGeometry(4.2, 6.4, 78, 20).translate(0, 39, 0), A, B), ...[12, 30, 48, 66].map((y) => tint(new TorusGeometry(5.6 - y * 0.018, 0.5, 6, 24).rotateX(1.57).translate(0, y, 0), '#8a5a34')), tint(new CylinderGeometry(4.9, 4.4, 4, 20).translate(0, 78, 0), '#8a5a34'), tint(new BoxGeometry(18, 20, 16).translate(9, 6, 0), A, B), tint(tubeOf([[17, 12, 0], [22, 16, 0], [22, 30, 0], [8, 36, 0], [3, 36, 0]], 1.5, 24, 10), B));
     const tank = join(tint(new CylinderGeometry(11, 11, 24, 28).translate(0, 10, 0), A, B), tint(new SphereGeometry(11, 28, 10, 0, 6.3, 0, 1.57).scale(1, 0.45, 1).translate(0, 22, 0), B), ...Array.from({ length: 10 }, (_, i) => tint(new BoxGeometry(0.7, 26, 0.7).translate(11.3, 11, 0).rotateY(i * 0.628), '#8a5a34')));
-    const sites = spots(c, 44, 20, 1300, c.ground, () => true, [0.8, 1.5]), tanks = spots(c, 46, 18, 1300, c.ground, () => true, [0.6, 1.3]);
+    const sites = spots(c, [stack], 44, 20, 1300, c.ground!, () => true, [0.8, 1.5]), tanks = spots(c, [tank], 46, 18, 1300, c.ground!, () => true, [0.6, 1.3]);
     scatter(group, stack, steel, sites, true); scatter(group, tank, steel, tanks, true);
     const flame = new ShaderMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, uniforms: { uTime: time }, vertexShader: 'varying vec2 vP; uniform float uTime; void main(){ vP=vec2(atan(position.z,position.x),position.y); vec3 p=position; float s=instanceMatrix[3].x; p.xz*=1.+.25*sin(p.y*.8-uTime*9.+s); p.x+=sin(uTime*3.+p.y*.3+s)*p.y*.12; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(p,1.); }', fragmentShader: `varying vec2 vP; uniform float uTime; ${NOISE} void main(){ float t=vP.y/18.; float n=nf(vec2(vP.x*1.6,vP.y*.28-uTime*2.4)); float a=smoothstep(t*1.05,t*1.05+.3,n+.12); gl_FragColor=vec4(mix(vec3(2.6,1.3,.35),vec3(1.5,.18,.02),t)*a*(1.-t),1.); }` });
     scatter(group, new ConeGeometry(4, 18, 18, 8, true).translate(0, 9, 0), flame, sites.map((s) => ({ ...s, y: s.y + 79 * (s.scale as number) })));
@@ -454,8 +501,8 @@ const SCENES: Record<string, (c: Ctx) => void> = {
     }
     // Lava caindo das encostas
     const drop = new ShaderMaterial({ side: DoubleSide, uniforms: { uTime: time }, vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `varying vec2 vUv; uniform float uTime; ${NOISE} void main(){ float n=nf(vec2(vUv.x*7.,vUv.y*5.+uTime*.55)); float e=smoothstep(.0,.2,vUv.x+n*.12-.06)*smoothstep(1.,.8,vUv.x-n*.12+.06); if(e<.3) discard; gl_FragColor=vec4(mix(vec3(1.3,.13,.01),vec3(3.2,1.3,.2),smoothstep(.32,.62,n))*e,1.); }` });
-    for (let i = 0; i < 12; i++) { const j = Math.floor(rand() * track.count), o = j * 3, side = rand() < 0.5 ? -1 : 1, d = 46 + rand() * 70, x = track.p[o] + track.r[o] * d * side, z = track.p[o + 2] + track.r[o + 2] * d * side; if (path.near(x, z).d < 40) continue; const g = new Group(), H = 60, cl = new Mesh(rock(22, 3, i + 40, 0.5).scale(1.1, 2, 0.8), rockMaterial('#2c2220')); cl.position.set(0, 22, -15); cl.castShadow = true; const w = new Mesh(new PlaneGeometry(10, H, 4, 12), drop), p = w.geometry.attributes.position; for (let k = 0; k < p.count; k++) p.setZ(k, 4 - ((p.getY(k) / H + 0.5) ** 3) * 7); w.position.set(0, H * 0.42, 1); g.add(cl, w); g.position.set(x, 0, z); g.lookAt(track.p[o], 0, track.p[o + 2]); group.add(g); }
-    pillars(c, c.ground, 46, (h, half) => join(tint(new BoxGeometry(1.1, h, 1.1).translate(-half * 0.5, 0, 0), A, B), tint(new BoxGeometry(1.1, h, 1.1).translate(half * 0.5, 0, 0), A, B), tint(new BoxGeometry(half * 1.6, 1.2, 2).translate(0, h / 2 - 0.5, 0), B), ...[0.2, -0.1].map((q) => tint(new BoxGeometry(half * 1.1, 0.6, 0.6).rotateZ(0.5).translate(0, h * q, 0), A))), steel);
+    for (let i = 0; i < 12; i++) { const j = Math.floor(rand() * track.count), o = j * 3, side = rand() < 0.5 ? -1 : 1, d = 46 + rand() * 70, x = track.p[o] + track.r[o] * d * side, z = track.p[o + 2] + track.r[o + 2] * d * side; if (path.near(x, z).d < 40) continue; const g = new Group(), H = 60, cl = new Mesh(rock(22, 3, i + 40, 0.5).scale(1.1, 2, 0.8), rockMaterial('#2c2220')); cl.position.set(0, 22, -15); cl.castShadow = true; const w = new Mesh(new PlaneGeometry(10, H, 4, 12), drop), p = w.geometry.attributes.position; for (let k = 0; k < p.count; k++) p.setZ(k, 4 - ((p.getY(k) / H + 0.5) ** 3) * 7); w.position.set(0, H * 0.42, 1); g.add(cl, w); g.position.set(x, 0, z); g.lookAt(track.p[o], 0, track.p[o + 2]); if (!blocks(path, g, 2)) group.add(g); }
+    pillars(c, c.ground!, 46, { legs: [-0.9, 0.9], beam: [1.3, 2], cap: [A, B], column: (h) => join(tint(new BoxGeometry(1.1, h, 1.1), A, B), ...[0.3, 0, -0.3].map((q) => tint(new BoxGeometry(1.5, 0.5, 1.5).translate(0, h * q, 0), '#8a5a34'))) }, steel);
   },
 };
 

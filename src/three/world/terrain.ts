@@ -22,17 +22,45 @@ export interface Ground {
 
 export const SIZE = 4600;
 
+/** O chão desce junto com a pista, contando a inclinação dela: a beirada de baixo de uma curva fica bem abaixo do centro. */
 export function groundHeight(g: Ground, path: Corridor, x: number, z: number): number {
-  const h = g.raw(x, z), n = path.near(x, z);
-  if (n.d > g.to) return h;
-  const t = Math.max(0, Math.min(1, (n.d - g.from) / (g.to - g.from))), k = t * t * (3 - 2 * t);
-  return Math.min(h, n.y - g.clear) * (1 - k) + h * k;
+  const h = g.raw(x, z), { p, r, half, count } = path.track, far = g.to * g.to;
+  let out = h;
+  for (let i = 0; i < count; i += 3) {
+    const o = i * 3, dx = x - p[o], dz = z - p[o + 2], d2 = dx * dx + dz * dz;
+    if (d2 > far) continue;
+    const w = half[i] + 2, lat = Math.max(-w, Math.min(w, (dx * r[o] + dz * r[o + 2]) / Math.max(0.2, r[o] ** 2 + r[o + 2] ** 2))), y = p[o + 1] + r[o + 1] * lat - g.clear;
+    if (y >= h) continue;
+    const t = Math.max(0, Math.min(1, (Math.sqrt(d2) - g.from) / (g.to - g.from))), k = t * t * (3 - 2 * t);
+    out = Math.min(out, y + (h - y) * k);
+  }
+  return out;
 }
 
-export function buildTerrain(g: Ground, path: Corridor, cells: number): Group {
+/** Folga entre a pista e o chão. A estrutura embaixo dela tem 1,3 m. */
+const UNDER = 2.4;
+
+/** O terreno e a altura dele em qualquer ponto, igual à malha desenhada. */
+export function buildTerrain(g: Ground, path: Corridor, cells: number): { group: Group; height: (x: number, z: number) => number } {
   const group = new Group(), n = cells, step = SIZE / n, x0 = path.cx - SIZE / 2, z0 = path.cz - SIZE / 2;
   const h = new Float32Array((n + 3) * (n + 3)), at = (i: number, j: number) => h[(j + 1) * (n + 3) + i + 1];
   for (let j = -1; j <= n + 1; j++) for (let i = -1; i <= n + 1; i++) h[(j + 1) * (n + 3) + i + 1] = groundHeight(g, path, x0 + i * step, z0 + j * step);
+  const height = (x: number, z: number): number => {
+    const u = Math.max(0, Math.min(n - 1e-3, (x - x0) / step)), v = Math.max(0, Math.min(n - 1e-3, (z - z0) / step)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+    // Os mesmos dois triângulos da malha.
+    return a + b <= 1 ? at(i, j) + (at(i + 1, j) - at(i, j)) * a + (at(i, j + 1) - at(i, j)) * b : at(i + 1, j + 1) + (at(i, j + 1) - at(i + 1, j + 1)) * (1 - a) + (at(i + 1, j) - at(i + 1, j + 1)) * (1 - b);
+  };
+  // A malha é mais grossa que a pista: onde um triângulo ainda passaria por cima dela, desce os quatro cantos.
+  const { track } = path;
+  for (let i = 0; i < track.count; i++) {
+    const o = i * 3, w = track.half[i] + 2.5, m = Math.ceil(w / 2);
+    for (let c = -m; c <= m; c++) {
+      const q = (c / m) * w, x = track.p[o] + track.r[o] * q, z = track.p[o + 2] + track.r[o + 2] * q, over = height(x, z) - (track.p[o + 1] + track.r[o + 1] * q - UNDER);
+      if (over <= 0) continue;
+      const a = Math.floor((x - x0) / step) + 1, b = Math.floor((z - z0) / step) + 1;
+      for (const k of [b * (n + 3) + a, b * (n + 3) + a + 1, (b + 1) * (n + 3) + a, (b + 1) * (n + 3) + a + 1]) h[k] -= over;
+    }
+  }
   const c = (v: string) => ({ value: new Color(v) });
   const m = new MeshStandardMaterial({ roughness: g.rough, metalness: 0 });
   const uniforms = { uLow: c(g.low), uMid: c(g.mid), uHigh: c(g.high), uCliff: c(g.cliff), uS: { value: g.steps }, uStrata: { value: g.strata }, uSpark: { value: g.sparkle } };
@@ -68,5 +96,5 @@ export function buildTerrain(g: Ground, path: Corridor, cells: number): Group {
     mesh.receiveShadow = true;
     group.add(mesh);
   }
-  return group;
+  return { group, height };
 }

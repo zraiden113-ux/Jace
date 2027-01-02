@@ -4,7 +4,7 @@ import { driftLevel, speedOf, type Body } from '../sim/car';
 import { clamp, clamp01, damp, lerp, smoothstep } from '../sim/math';
 import { DT, type Race, type RaceEvent, type Racer } from '../sim/race';
 import { newFrame } from '../sim/track';
-import { CarModel } from './car/car';
+import { CarModel, HOVER } from './car/car';
 import { DRIFT_COLORS, Fx, shieldMesh, Trail } from './fx';
 import { mineModel, missileModel } from './props';
 import type { Stage } from './stage';
@@ -50,6 +50,9 @@ export class RaceView {
   private readonly shots = new Map<number, { obj: Group; tick?: (t: number) => void; kind: string; at: Vector3; up: Vector3 }>();
   private readonly f = newFrame();
   private readonly g = newFrame();
+  private readonly ahead = newFrame();
+  private readonly behind = newFrame();
+  private readonly spot = new Vector3();
   private clock = 0;
   private shake = 0;
   private camX = 0;
@@ -123,15 +126,15 @@ export class RaceView {
     u.lastV = v; u.speed = v;
     const level = driftLevel(b.charge), steer = clamp(r.input.steer, -1, 1);
     u.lean = damp(u.lean, b.drift * 0.24, 7, dt);
-    u.roll = damp(u.roll, clamp(-b.yaw * 0.16 - b.drift * 0.07, -0.34, 0.34), 7, dt);
+    u.roll = damp(u.roll, clamp(-b.yaw * 0.16 - b.drift * 0.07, -0.28, 0.28), 7, dt);
     u.pitch = damp(u.pitch, clamp(acc * 0.0016, -0.07, 0.075) + (b.boost > 0 ? 0.035 : 0), 6, dt);
     if (b.stun > 0) u.spin = wrap(u.spin + dt * 13.5 * (b.stun + 0.15)); else u.spin = damp(wrap(u.spin), 0, 9, dt);
     const bob = Math.sin(time * 2.6 + r.seat * 1.7) * 0.035 * (1 - smoothstep(10, 70, v)) + Math.sin(time * 23 + r.seat) * 0.006 * smoothstep(50, 110, v);
     car.quaternion.setFromRotationMatrix(M).multiply(Q.setFromAxisAngle(Y, -(psi + u.lean + u.spin)));
     u.fwd.set(0, 0, -1).applyQuaternion(car.quaternion);
     car.body.quaternion.setFromAxisAngle(X, u.pitch).multiply(Q.setFromAxisAngle(ZN, u.roll + (b.dead > 0 ? Math.sin(time * 40) * 0.02 : 0)));
-    const y = h + bob;
-    u.at.set(f.px + f.rx * x + f.ux * y, f.py + f.ry * x + f.uy * y, f.pz + f.rz * x + f.uz * y);
+    const [up, aside] = this.settle(u, s, x, h + bob, psi + u.lean + u.spin), y = h + bob + up, lx = x + aside;
+    u.at.set(f.px + f.rx * lx + f.ux * y, f.py + f.ry * lx + f.uy * y, f.pz + f.rz * lx + f.uz * y);
     car.position.copy(u.at);
     u.vel.set(f.tx * b.vs + f.rx * b.vx, f.ty * b.vs + f.ry * b.vx, f.tz * b.vs + f.rz * b.vx);
     u.back.copy(u.fwd).negate();
@@ -173,6 +176,28 @@ export class RaceView {
       u.tag.scale.set(k, k * 0.1875, 1);
       u.tag.material.opacity = smoothstep(8, 14, near) * (1 - smoothstep(130, 190, near));
     }
+  }
+
+  /**
+   * Quanto o desenho do carro tem de subir e ir para o lado para ficar inteiro em cima da pista. Inclinado na curva, o
+   * foguete de fora desce; em vez de afundar no piso, ele passa rente e o carro todo sobe.
+   */
+  private settle(u: Unit, s: number, x: number, y: number, yaw: number): [number, number] {
+    const { f, ahead: a, behind: b, spot: p } = this, track = this.race.track, c = Math.cos(yaw), n = Math.sin(yaw), D = 2.2;
+    track.frame(s + D, a); track.frame(s - D, b);
+    // Altura da pista na frente e atrás, vista daqui: conta subidas, depressões e a mudança de inclinação.
+    const rise = (g: typeof f, side: number) => (g.px + g.rx * side - f.px) * f.ux + (g.py + g.ry * side - f.py) * f.uy + (g.pz + g.rz * side - f.pz) * f.uz;
+    const shift = (g: typeof f) => (g.px - f.px) * f.rx + (g.py - f.py) * f.ry + (g.pz - f.pz) * f.rz;
+    const bend = [shift(b), shift(a)];
+    let up = 0, left = 0, right = 0;
+    for (const { at, r } of u.car.hull) {
+      p.copy(at).applyQuaternion(u.car.body.quaternion);
+      const side = p.x * c - p.z * n, front = -p.z * c - p.x * n, k = Math.min(1, Math.abs(front) / D), g = front > 0 ? a : b, lat = x + side;
+      up = Math.max(up, 0.05 + rise(g, lat) * k - (y + HOVER + p.y - r));
+      const wall = f.half - 0.04, drift = bend[front > 0 ? 1 : 0] * k * k;
+      right = Math.max(right, lat - drift + r - wall); left = Math.max(left, -(lat - drift) + r - wall);
+    }
+    return [up, left - right];
   }
 
   /** Quantas vezes algo que acontece `rate` vezes por segundo cai neste quadro. */

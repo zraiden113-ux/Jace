@@ -4,7 +4,7 @@ import { CARS } from '../../sim/cars';
 import { buildBody, type BodyInfo, type Mat } from './body';
 import { materialsFor } from './materials';
 import { buildParts, merged, type PartMat } from './parts';
-import type { buildBoom, buildCone } from './boom';
+import type { buildBoom, buildCone, cutLid } from './boom';
 import { buildPod } from './pods';
 import { SHAPES } from './shapes';
 
@@ -60,13 +60,15 @@ export interface CarPose {
 }
 
 /** O som do porta-malas vem de fora: só a garagem carrega. */
-export interface Trunk { buildBoom: typeof buildBoom; buildCone: typeof buildCone }
+export interface Trunk { buildBoom: typeof buildBoom; buildCone: typeof buildCone; cutLid: typeof cutLid }
 
 /** Um carro pronto para a cena. A frente aponta para -z e o chão fica em y = 0. */
 export class CarModel extends Group {
   readonly body = new Group();
   readonly info: BodyInfo;
   readonly key: string;
+  /** Casca grossa da carroceria e dos foguetes, em esferas: serve para o carro inclinado não entrar no chão nem no muro. */
+  readonly hull: { at: Vector3; r: number }[] = [];
   private readonly pods: { group: Group; spin: Group; front: boolean; side: number }[] = [];
   private readonly jets: Mesh[] = [];
   private readonly flames: Mesh[] = [];
@@ -94,20 +96,23 @@ export class CarModel extends Group {
       to.add(m);
       return m;
     };
-    for (const [mat, g] of parts) add(this.body, mat, g, mat === 'paint' || mat === 'trim' || mat === 'glass');
-    const open = trunk && look.sound ? trunk.buildBoom(look.sound, info) : null, tail = open ? new Map() : undefined;
+    const open = trunk && look.sound ? trunk.buildBoom(look.sound, info) : null, tail = open ? new Map() : undefined, lid = new Group();
+    for (const [mat, g] of parts) {
+      const cast = mat === 'paint' || mat === 'trim' || mat === 'glass';
+      if (!open || !trunk) { add(this.body, mat, g, cast); continue; }
+      const cut = trunk.cutLid(g, info);
+      for (const [to, piece] of [[this.body, cut.rest], [lid, cut.lid]] as const) if (piece) { this.owned.push(piece); add(to, mat, piece, cast); }
+      if (cut.back) { this.owned.push(cut.back); add(lid, 'dark', cut.back, false); }
+    }
     const extra = buildParts(info, look, detail, tail);
     for (const [mat, g] of merged(extra.bag)) { this.owned.push(g); add(this.body, mat, g, mat === 'paint' || mat === 'carbon'); }
 
     if (open && trunk) {
       for (const [mat, g] of merged(open.bag)) { this.owned.push(g); add(this.body, mat, g, mat === 'trim'); }
-      const lid = new Group(), swing = new Group();
-      lid.position.copy(open.hinge);
-      for (const [mat, g] of merged(open.lid)) { this.owned.push(g); add(lid, mat, g, mat === 'paint'); }
-      // O aerofólio foi medido na carroceria; dentro da tampa, desconta a dobradiça.
-      swing.position.copy(open.hinge).negate();
-      for (const [mat, g] of merged(tail!)) { this.owned.push(g); add(swing, mat, g, true); }
-      lid.add(swing); lid.rotation.x = -open.open; this.body.add(lid);
+      // Tampa e aerofólio foram medidos na carroceria: dentro da dobradiça, desconta a posição dela.
+      for (const [mat, g] of [...merged(open.lid), ...merged(tail!)]) { this.owned.push(g); add(lid, mat, g, mat === 'paint' || mat === 'carbon'); }
+      for (const m of lid.children) m.position.sub(open.hinge);
+      lid.position.copy(open.hinge); lid.rotation.x = -open.open; this.body.add(lid);
       const cone = merged(trunk.buildCone());
       for (const g of cone.values()) this.owned.push(g);
       for (const c of open.cones) {
@@ -134,6 +139,13 @@ export class CarModel extends Group {
         for (const j of pod.jets) jet.push({ group, at: j.at, r: j.r });
       }
     }
+    for (const seat of info.pods) {
+      // O raio de verdade do foguete, com as aletas.
+      let R = seat.r;
+      for (const g of podOf(look.pod, seat.r, seat.l, detail).fixed.values()) { g.computeBoundingBox(); const b = g.boundingBox!; R = Math.max(R, b.max.x, b.max.y, -b.min.y); }
+      for (const q of [1, -1]) for (const z of [-0.5, 0.5]) this.hull.push({ at: new Vector3(q * seat.x, seat.y, -seat.f + z * seat.l), r: R });
+    }
+    for (const u of [-0.96, -0.5, 0, 0.5, 0.96]) for (const q of [1, -1]) this.hull.push({ at: new Vector3(q * (info.sillX(u * s.L) + 0.02), info.sillY(u * s.L) + 0.03, -u * s.L), r: 0.08 });
     this.body.position.y = HOVER;
     this.add(this.body);
 
